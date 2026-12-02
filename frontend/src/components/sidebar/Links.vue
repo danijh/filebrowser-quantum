@@ -325,6 +325,9 @@ export default {
       if (baseSidebarCategory(link.category) === 'source-minimal') return false;
       const info = this.sourceInfo[link.sourceName] || {};
       if (info.scopeQuota?.limitBytes > 0) return true;
+      // Remote sources (s3://) have no disk capacity; without a scope quota
+      // there is no meaningful denominator for the usage bar.
+      if (!(Number(info.total) > 0) && !(Number(info.usedAlt) > 0)) return false;
       return (info.used || 0) > 0 || (info.usedAlt || 0) > 0;
     },
     getLinkHref(link) {
