@@ -37,7 +37,7 @@ func S3VirtualPath(uri string) (string, error) {
 	}
 	virtual := S3VirtualRootPrefix + "/" + bucket
 	if len(parts) == 2 && parts[1] != "" {
-		virtual += "/" + path.Clean("/"+parts[1])
+		virtual += path.Clean("/" + parts[1])
 	}
 	return virtual, nil
 }

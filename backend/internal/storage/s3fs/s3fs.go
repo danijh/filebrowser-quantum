@@ -270,8 +270,16 @@ func (f *FS) statDir(key string) (fs.FileInfo, error) {
 		return nil, mapErr(err)
 	}
 	if len(out.Contents) == 0 && len(out.CommonPrefixes) == 0 {
-		// Empty prefix still counts as a directory if it is the source root
-		// or an explicitly created marker; for simplicity treat missing as not-exist.
+		// The mount root (the configured bucket prefix itself) always exists as
+		// a directory even when empty — S3 has no directory markers and users
+		// must be able to upload into an empty prefix.
+		if key == f.prefix || (key == "" && f.prefix == "") {
+			name := path.Base(strings.TrimSuffix(key, "/"))
+			if key == "" {
+				name = path.Base(f.root)
+			}
+			return &s3FileInfo{name: name, key: key, isDir: true}, nil
+		}
 		return nil, &fs.PathError{Op: "stat", Path: key, Err: fs.ErrNotExist}
 	}
 	name := path.Base(strings.TrimSuffix(key, "/"))

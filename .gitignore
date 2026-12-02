@@ -80,3 +80,4 @@ backend/preview/thumbnails/
 # Local runtime data and tool indexes
 data/
 .codebase-memory/
+.env
