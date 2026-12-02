@@ -2,7 +2,7 @@ package utils
 
 import (
 	"errors"
-	"os"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 )
 
 type SubtitleTrack struct {
@@ -20,7 +20,7 @@ var ErrSubtitleSidecarNotRegular = errors.New("subtitle sidecar is not a regular
 
 func GetSubtitleSidecarContent(subtitlePath string) (string, error) {
 	// Sidecars sit beside the media file; do not follow symlink leaves (see lyricsSidecar).
-	info, err := os.Lstat(subtitlePath)
+	info, err := storage.Lstat(subtitlePath)
 	if err != nil {
 		return "", err
 	}
@@ -42,7 +42,7 @@ func GetSubtitleSidecarContent(subtitlePath string) (string, error) {
 	}
 
 	// read the file content
-	content, err := os.ReadFile(subtitlePath)
+	content, err := storage.ReadFile(subtitlePath)
 	if err != nil {
 		return "", err
 	}

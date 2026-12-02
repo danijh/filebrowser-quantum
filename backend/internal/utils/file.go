@@ -9,17 +9,17 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"os"
 	"path"
 	"strings"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/errors"
 )
 
 // GetChecksum calculates the checksum of a file using the specified algorithm.
 // Returns the checksum as a hex-encoded string.
 func GetChecksum(fullPath, algo string) (string, error) {
-	reader, err := os.Open(fullPath)
+	reader, err := storage.Open(fullPath)
 	if err != nil {
 		return "", err
 	}

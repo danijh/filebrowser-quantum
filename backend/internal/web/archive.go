@@ -25,6 +25,7 @@ import (
 	"github.com/gtsteffaniak/filebrowser/backend/internal/archiveencoding"
 	activitydb "github.com/gtsteffaniak/filebrowser/backend/internal/database/activity"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/settings"
@@ -73,7 +74,7 @@ func stopArchiveSpoolIdleTimer(token string) {
 func removeSpooledArchiveNow(token, tmpPath string) {
 	stopArchiveSpoolIdleTimer(token)
 	archiveSpoolPathCache.Delete(token)
-	if err := os.Remove(tmpPath); err != nil && !os.IsNotExist(err) {
+	if err := storage.Remove(tmpPath); err != nil && !os.IsNotExist(err) {
 		logger.Debugf("archive spool remove %s: %v", tmpPath, err)
 	}
 }
@@ -291,7 +292,7 @@ func archiveCreateHandler(w http.ResponseWriter, r *http.Request, d *Context) (i
 	if !state.AccessPermittedAtRealPath(idxTo, d.User.Username, destFileReal, false) {
 		return http.StatusForbidden, fmt.Errorf("access denied to destination %s", req.Destination)
 	}
-	if err = os.MkdirAll(filepath.Dir(destFileReal), fileutils.EffectiveDirPerm()); err != nil {
+	if err = storage.MkdirAll(filepath.Dir(destFileReal), fileutils.EffectiveDirPerm()); err != nil {
 		return http.StatusInternalServerError, fmt.Errorf("cannot create destination parent directory: %v", err)
 	}
 
@@ -342,7 +343,7 @@ func archiveCreateHandler(w http.ResponseWriter, r *http.Request, d *Context) (i
 	}
 
 	var createErr error
-	file, err := os.OpenFile(destFileReal, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fileutils.EffectiveFilePerm())
+	file, err := storage.OpenFile(destFileReal, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fileutils.EffectiveFilePerm())
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
@@ -498,7 +499,7 @@ func unarchiveHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 	if err != nil {
 		return http.StatusBadRequest, fmt.Errorf("destination path invalid: %v", err)
 	}
-	destInfo, err := os.Stat(destReal)
+	destInfo, err := storage.Stat(destReal)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return http.StatusBadRequest, fmt.Errorf("destination directory does not exist: %s", req.Destination)
@@ -509,7 +510,7 @@ func unarchiveHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 		return http.StatusBadRequest, fmt.Errorf("destination must be a directory: %s", req.Destination)
 	}
 
-	info, err := os.Stat(archiveReal)
+	info, err := storage.Stat(archiveReal)
 	if err != nil {
 		return http.StatusNotFound, fmt.Errorf("archive not found: %v", err)
 	}
@@ -564,7 +565,7 @@ func unarchiveHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 	}
 
 	if req.DeleteAfter {
-		if err := os.Remove(archiveReal); err != nil {
+		if err := storage.Remove(archiveReal); err != nil {
 			logger.Errorf("Failed to delete archive after extract: %v", err)
 		}
 	}
@@ -604,7 +605,7 @@ func addFile(source string, path string, d *Context, tarWriter *tar.Writer, zipW
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(realPath)
+	info, err := storage.Stat(realPath)
 	if err != nil {
 		return err
 	}
@@ -614,7 +615,11 @@ func addFile(source string, path string, d *Context, tarWriter *tar.Writer, zipW
 
 	if info.IsDir() {
 		// Walk through directory contents
-		return filepath.Walk(realPath, func(filePath string, fileInfo os.FileInfo, err error) error {
+		return storage.WalkDir(realPath, func(filePath string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			fileInfo, err := entry.Info()
 			if err != nil {
 				return err
 			}
@@ -691,7 +696,7 @@ func addFile(source string, path string, d *Context, tarWriter *tar.Writer, zipW
 
 // addSingleFile writes one file into the given zip or tar writer.
 func addSingleFile(realPath, archivePath string, zipWriter *zip.Writer, tarWriter *tar.Writer) error {
-	file, err := os.Open(realPath)
+	file, err := storage.Open(realPath)
 	if err != nil {
 		if strings.Contains(err.Error(), "is a directory") {
 			return nil
@@ -847,12 +852,12 @@ func BuildAndStreamArchive(w http.ResponseWriter, r *http.Request, d *Context, s
 		}
 		archiveSpoolPathCache.SetWithExp(token, tmpPath, archiveMultiRequestIdle)
 		rescheduleArchiveSpoolIdleCleanup(token, tmpPath)
-		if _, err = os.Stat(tmpPath); err != nil {
+		if _, err = storage.Stat(tmpPath); err != nil {
 			archiveSpoolPathCache.Delete(token)
 			return http.StatusGone, fmt.Errorf("archive no longer available")
 		}
-		var fd *os.File
-		fd, err = os.Open(tmpPath)
+		var fd storage.File
+		fd, err = storage.Open(tmpPath)
 		if err != nil {
 			return http.StatusGone, err
 		}
@@ -915,7 +920,7 @@ func BuildAndStreamArchive(w http.ResponseWriter, r *http.Request, d *Context, s
 	}
 
 	dlDir := settings.DownloadCacheDir()
-	tmpF, err := os.CreateTemp(dlDir, "dl-archive-*"+extension)
+	tmpF, err := storage.CreateTemp(dlDir, "dl-archive-*"+extension)
 	if err != nil {
 		return http.StatusInternalServerError, fmt.Errorf("create temp archive: %w", err)
 	}
@@ -928,19 +933,19 @@ func BuildAndStreamArchive(w http.ResponseWriter, r *http.Request, d *Context, s
 	}
 	if err != nil {
 		_ = tmpF.Close()
-		_ = os.Remove(tmpPath)
+		_ = storage.Remove(tmpPath)
 		return http.StatusInternalServerError, err
 	}
 
 	if _, err = tmpF.Seek(0, 0); err != nil {
 		_ = tmpF.Close()
-		_ = os.Remove(tmpPath)
+		_ = storage.Remove(tmpPath)
 		return http.StatusInternalServerError, fmt.Errorf("seek temp archive: %w", err)
 	}
 	fi, err := tmpF.Stat()
 	if err != nil {
 		_ = tmpF.Close()
-		_ = os.Remove(tmpPath)
+		_ = storage.Remove(tmpPath)
 		return http.StatusInternalServerError, err
 	}
 
@@ -951,19 +956,19 @@ func BuildAndStreamArchive(w http.ResponseWriter, r *http.Request, d *Context, s
 
 	// needMultiRequestSession: HEAD or Range — always spool and use ServeContent (+ token for follow-ups).
 	if err = tmpF.Close(); err != nil {
-		_ = os.Remove(tmpPath)
+		_ = storage.Remove(tmpPath)
 		return http.StatusInternalServerError, err
 	}
 	newTok, err := randomArchiveToken()
 	if err != nil {
-		_ = os.Remove(tmpPath)
+		_ = storage.Remove(tmpPath)
 		return http.StatusInternalServerError, err
 	}
 	archiveSpoolPathCache.SetWithExp(newTok, tmpPath, archiveMultiRequestIdle)
 	rescheduleArchiveSpoolIdleCleanup(newTok, tmpPath)
 	w.Header().Set("X-Archive-Token", newTok)
 
-	fd, err := os.Open(tmpPath)
+	fd, err := storage.Open(tmpPath)
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
@@ -1084,22 +1089,22 @@ func safeExtractPath(destDir, name string) (string, error) {
 // resolvedWritePathUnderDest resolves symlink components on entryAbs and ensures the
 // effective write target stays under the resolved destination root.
 func resolvedWritePathUnderDest(destDir, entryAbs string) (string, error) {
-	destResolved, err := filepath.EvalSymlinks(destDir)
+	destResolved, err := storage.EvalSymlinks(destDir)
 	if err != nil {
 		logger.Debugf("unarchive: eval destination symlinks: %v", err)
 		return "", errEntryPathInvalid
 	}
 	check := entryAbs
-	if resolved, rerr := filepath.EvalSymlinks(check); rerr == nil {
+	if resolved, rerr := storage.EvalSymlinks(check); rerr == nil {
 		check = resolved
 	} else if errors.Is(rerr, os.ErrNotExist) {
-		if li, lerr := os.Lstat(entryAbs); lerr == nil && li.Mode()&os.ModeSymlink != 0 {
+		if li, lerr := storage.Lstat(entryAbs); lerr == nil && li.Mode()&os.ModeSymlink != 0 {
 			return "", errEntryPathInvalid
 		}
 		parent := filepath.Dir(entryAbs)
 		leaf := filepath.Base(entryAbs)
 		for {
-			resolvedParent, perr := filepath.EvalSymlinks(parent)
+			resolvedParent, perr := storage.EvalSymlinks(parent)
 			if perr == nil {
 				check = filepath.Join(resolvedParent, leaf)
 				break
@@ -1136,28 +1141,28 @@ func applyArchivedTimesAndPerm(path string, mode fs.FileMode, modTime time.Time)
 	switch {
 	case mode.Type() == fs.ModeSymlink:
 		if !modTime.IsZero() {
-			_ = os.Chtimes(path, modTime, modTime)
+			_ = storage.Chtimes(path, modTime, modTime)
 		}
 		return nil
 	case mode.Type() == fs.ModeDir:
 		if p := mode.Perm(); p != 0 {
-			_ = os.Chmod(path, p)
+			_ = storage.Chmod(path, p)
 		}
 		if modTime.IsZero() {
 			return nil
 		}
-		return os.Chtimes(path, modTime, modTime)
+		return storage.Chtimes(path, modTime, modTime)
 	case mode.IsRegular():
 		if p := mode.Perm(); p != 0 {
-			_ = os.Chmod(path, p)
+			_ = storage.Chmod(path, p)
 		}
 		if modTime.IsZero() {
 			return nil
 		}
-		return os.Chtimes(path, modTime, modTime)
+		return storage.Chtimes(path, modTime, modTime)
 	default:
 		if !modTime.IsZero() {
-			_ = os.Chtimes(path, modTime, modTime)
+			_ = storage.Chtimes(path, modTime, modTime)
 		}
 		return nil
 	}
@@ -1184,7 +1189,7 @@ func symlinkTargetStaysUnderDest(destRoot, destPath, linkname string) error {
 	if symlinkTargetHasDotDot(linkname) {
 		return fmt.Errorf("symlink target escapes destination directory")
 	}
-	destResolved, err := filepath.EvalSymlinks(destRoot)
+	destResolved, err := storage.EvalSymlinks(destRoot)
 	if err != nil {
 		return err
 	}
@@ -1266,14 +1271,14 @@ func resolveSymlinkTargetAt(linkDir, linkname string, depth int, expansionsLeft 
 			// (e.g. dest/hop -> "z-pivot/..", then "z-pivot -> ." escapes dest). Only an existing
 			// directory is safe to pop: a regular file can later be replaced by a symlink too.
 			// Ordinary dangling links without ".." are still accepted below.
-			info, err := os.Lstat(cur)
+			info, err := storage.Lstat(cur)
 			if err != nil || !info.IsDir() {
 				return "", errSymlinkTargetEscape()
 			}
 			cur = filepath.Dir(cur)
 		default:
 			next := filepath.Join(cur, part)
-			info, err := os.Lstat(next)
+			info, err := storage.Lstat(next)
 			if err != nil {
 				if os.IsNotExist(err) {
 					cur = next
@@ -1285,7 +1290,7 @@ func resolveSymlinkTargetAt(linkDir, linkname string, depth int, expansionsLeft 
 				if err := consumeSymlinkExpansion(expansionsLeft); err != nil {
 					return "", err
 				}
-				target, err := os.Readlink(next)
+				target, err := storage.Readlink(next)
 				if err != nil {
 					return "", err
 				}
@@ -1329,7 +1334,7 @@ func extractArchivedDir(destPath string, mode fs.FileMode, modTime time.Time) er
 	if perm == 0 {
 		perm = fileutils.EffectiveDirPerm()
 	}
-	if err := os.MkdirAll(destPath, perm); err != nil {
+	if err := storage.MkdirAll(destPath, perm); err != nil {
 		logger.Debugf("unarchive: mkdir: %v", err)
 		return fmt.Errorf("failed to create directory from archive entry")
 	}
@@ -1339,7 +1344,7 @@ func extractArchivedDir(destPath string, mode fs.FileMode, modTime time.Time) er
 // removeSymlinkDestination removes destPath when it is a symlink so a regular-file
 // write creates the entry at destPath instead of following the link.
 func removeSymlinkDestination(destPath string) error {
-	info, err := os.Lstat(destPath)
+	info, err := storage.Lstat(destPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -1349,7 +1354,7 @@ func removeSymlinkDestination(destPath string) error {
 	if info.Mode()&fs.ModeSymlink == 0 {
 		return nil
 	}
-	if err := os.Remove(destPath); err != nil {
+	if err := storage.Remove(destPath); err != nil {
 		logger.Debugf("unarchive: remove symlink destination: %v", err)
 		return fmt.Errorf("failed to write file from archive entry")
 	}
@@ -1360,7 +1365,7 @@ func removeSymlinkDestination(destPath string) error {
 func extractArchivedRegularFile(destPath string, mode fs.FileMode, modTime time.Time, src io.ReadCloser) error {
 	defer func() { _ = src.Close() }()
 	parent := filepath.Dir(destPath)
-	if err := os.MkdirAll(parent, fileutils.EffectiveDirPerm()); err != nil {
+	if err := storage.MkdirAll(parent, fileutils.EffectiveDirPerm()); err != nil {
 		logger.Debugf("unarchive: mkdir parent: %v", err)
 		return fmt.Errorf("failed to create directory from archive entry")
 	}
@@ -1371,7 +1376,7 @@ func extractArchivedRegularFile(destPath string, mode fs.FileMode, modTime time.
 	if perm == 0 {
 		perm = fileutils.EffectiveFilePerm()
 	}
-	out, err := os.OpenFile(destPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	out, err := storage.OpenFile(destPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
 		logger.Debugf("unarchive: create file: %v", err)
 		return fmt.Errorf("failed to write file from archive entry")
@@ -1393,7 +1398,7 @@ func extractArchivedRegularFile(destPath string, mode fs.FileMode, modTime time.
 func extractArchivedSymlink(destRoot, destPath, target string, modTime time.Time) error {
 	target = strings.TrimSpace(target)
 	symParent := filepath.Dir(destPath)
-	if err := os.MkdirAll(symParent, fileutils.EffectiveDirPerm()); err != nil {
+	if err := storage.MkdirAll(symParent, fileutils.EffectiveDirPerm()); err != nil {
 		logger.Debugf("unarchive: mkdir symlink parent: %v", err)
 		return fmt.Errorf("failed to create symlink from archive entry")
 	}
@@ -1404,14 +1409,14 @@ func extractArchivedSymlink(destRoot, destPath, target string, modTime time.Time
 	// would delete an empty directory, and a pre-existing ".." link through it could then escape.
 	// os.Stat follows symlinks, so an alias such as alias -> sub is covered too. A missing
 	// destination passes through.
-	if info, err := os.Stat(destPath); err == nil && info.IsDir() {
+	if info, err := storage.Stat(destPath); err == nil && info.IsDir() {
 		return fmt.Errorf("symlink from archive entry would replace a directory")
 	}
-	if err := os.Remove(destPath); err != nil && !os.IsNotExist(err) {
+	if err := storage.Remove(destPath); err != nil && !os.IsNotExist(err) {
 		logger.Debugf("unarchive: remove symlink: %v", err)
 		return fmt.Errorf("failed to create symlink from archive entry")
 	}
-	if err := os.Symlink(target, destPath); err != nil {
+	if err := storage.Symlink(target, destPath); err != nil {
 		logger.Debugf("unarchive: symlink: %v", err)
 		return fmt.Errorf("failed to create symlink from archive entry")
 	}
@@ -1431,21 +1436,21 @@ func extractArchivedHardLink(destRoot, destPath string, h *tar.Header, extracted
 	if !ok {
 		return notExtracted
 	}
-	src, err := os.Open(targetPath)
+	src, err := storage.Open(targetPath)
 	if err != nil {
 		logger.Debugf("unarchive: open hard link target: %v", err)
 		return fmt.Errorf("failed to write file from archive entry")
 	}
 	// A later entry may have replaced the target, e.g. with a symlink to another file.
 	info, err := src.Stat()
-	if err != nil || !info.Mode().IsRegular() || !os.SameFile(info, written) {
+	if err != nil || !info.Mode().IsRegular() || !storage.SameFile(info, written) {
 		_ = src.Close()
 		return notExtracted
 	}
 	// The entry may name its own target, directly (GNU tar does this for a file archived
 	// twice). Writing it would truncate the file it copies from. Symlinks at destPath
 	// are replaced by extractArchivedRegularFile instead of being left in place.
-	if dest, err := os.Lstat(destPath); err == nil && dest.Mode().IsRegular() && os.SameFile(dest, info) {
+	if dest, err := storage.Lstat(destPath); err == nil && dest.Mode().IsRegular() && storage.SameFile(dest, info) {
 		return src.Close()
 	}
 	return extractArchivedRegularFile(destPath, h.FileInfo().Mode(), h.ModTime, src)
@@ -1453,7 +1458,7 @@ func extractArchivedHardLink(destRoot, destPath string, h *tar.Header, extracted
 
 // recordExtractedFile remembers the regular file written at destPath for later hard links.
 func recordExtractedFile(extracted map[string]os.FileInfo, destPath string) {
-	if info, err := os.Lstat(destPath); err == nil && info.Mode().IsRegular() {
+	if info, err := storage.Lstat(destPath); err == nil && info.Mode().IsRegular() {
 		extracted[destPath] = info
 	} else {
 		delete(extracted, destPath)
@@ -1593,7 +1598,7 @@ func extractTarGz(archivePath, destDir string, policy *extractAccessPolicy) erro
 	if err := preflightTarGz(archivePath, destDir, policy); err != nil {
 		return err
 	}
-	f, err := os.Open(archivePath)
+	f, err := storage.Open(archivePath)
 	if err != nil {
 		return err
 	}
@@ -1657,7 +1662,7 @@ func preflightTarGz(archivePath, destDir string, policy *extractAccessPolicy) er
 	if policy == nil {
 		return nil
 	}
-	f, err := os.Open(archivePath)
+	f, err := storage.Open(archivePath)
 	if err != nil {
 		return err
 	}

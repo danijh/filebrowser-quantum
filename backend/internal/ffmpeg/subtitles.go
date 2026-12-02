@@ -24,7 +24,13 @@ func DetectEmbeddedSubtitles(videoPath string, modtime time.Time) []utils.Subtit
 		return nil
 	}
 
-	tracks, err := svc.inner.DetectSubtitles(context.Background(), videoPath)
+	input, err := ffmpegInputURL(videoPath)
+	if err != nil {
+		logger.Debug("ffprobe failed for file: " + videoPath + ", error: " + err.Error())
+		return nil
+	}
+
+	tracks, err := svc.inner.DetectSubtitles(context.Background(), input)
 	if err != nil {
 		logger.Debug("ffprobe failed for file: " + videoPath + ", error: " + err.Error())
 		return nil

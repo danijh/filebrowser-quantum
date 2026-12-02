@@ -427,7 +427,7 @@ func loginWithOidcUser(w http.ResponseWriter, r *http.Request, username string, 
 
 	logger.Debugf("Successfully authenticated OIDC username: %s isAdmin: %v", username, isAdmin)
 
-	user, err := getOrCreateAuthenticatedUser(username, users.LoginMethodOidc, isAdmin, groups, true)
+	user, err := getOrCreateAuthenticatedUser(username, users.LoginMethodOidc, isAdmin, groups, true, true)
 	if err != nil {
 		if status, mapped := loginMethodHTTPStatus(err); status != 0 {
 			return status, mapped

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing/iteminfo"
 	"github.com/gtsteffaniak/go-logger/logger"
@@ -402,7 +403,7 @@ func (s *Scanner) checkForNewChildDirectories() {
 // getTopLevelDirs returns a list of top-level directory paths in the root
 func (s *Scanner) getTopLevelDirs() []string {
 	dirs := []string{}
-	dir, err := os.Open(s.idx.Path)
+	dir, err := storage.Open(s.idx.Path)
 	if err != nil {
 		logger.Errorf("Failed to open root directory: %v", err)
 		return dirs
@@ -540,7 +541,7 @@ func (s *Scanner) directoryExists() bool {
 	realPath := strings.TrimRight(s.idx.Path, "/") + s.scanPath
 	realPath = strings.TrimSuffix(realPath, "/")
 
-	_, err := os.Stat(realPath)
+	_, err := storage.Stat(realPath)
 	return err == nil
 }
 
@@ -587,7 +588,7 @@ func (s *Scanner) checkFolderModtime(folderPath string) (bool, error) {
 	realPath := strings.TrimRight(s.idx.Path, "/") + folderPath
 	realPath = strings.TrimSuffix(realPath, "/")
 
-	info, err := os.Stat(realPath)
+	info, err := storage.Stat(realPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			if folderPath == s.scanPath {
@@ -610,7 +611,7 @@ func (s *Scanner) checkFolderModtime(folderPath string) (bool, error) {
 			s.filesChanged = true
 		})
 
-		dir, err := os.Open(realPath)
+		dir, err := storage.Open(realPath)
 		if err != nil {
 			logger.Errorf("[QUICK_SCAN] Error opening %s: %v", folderPath, err)
 			return true, err

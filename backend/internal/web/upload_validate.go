@@ -8,17 +8,26 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
+
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 )
 
 // uploadTempPath returns the temporary path used while assembling an upload for realPath.
 // sessionID isolates concurrent uploads targeting the same destination.
+// Remote sources (e.g. S3) cannot hold partial upload state, so their temp
+// files live in the local temp dir instead of beside the destination.
 func uploadTempPath(realPath, sessionID string) string {
 	hasher := md5.New()
 	hasher.Write([]byte(realPath))
 	hasher.Write([]byte{0})
 	hasher.Write([]byte(sessionID))
-	return fmt.Sprintf("%s.%s.uploading.tmp", realPath, hex.EncodeToString(hasher.Sum(nil)))
+	sum := hex.EncodeToString(hasher.Sum(nil))
+	if storage.IsRemote(realPath) {
+		return filepath.Join(os.TempDir(), "fb-upload-"+sum+".tmp")
+	}
+	return fmt.Sprintf("%s.%s.uploading.tmp", realPath, sum)
 }
 
 // parsePutTotalSize returns the declared body size for PUT / in-place writes.
@@ -114,13 +123,13 @@ func isContentUpload(r *http.Request) bool {
 
 // rollbackChunkForResume truncates a partial chunk write back to offset and syncs.
 // It returns false when rollback cannot be confirmed, in which case tempFilePath is removed.
-func rollbackChunkForResume(outFile *os.File, tempFilePath string, offset int64) bool {
+func rollbackChunkForResume(outFile storage.File, tempFilePath string, offset int64) bool {
 	if truncErr := outFile.Truncate(offset); truncErr != nil {
-		_ = os.Remove(tempFilePath)
+		_ = storage.Remove(tempFilePath)
 		return false
 	}
 	if syncErr := outFile.Sync(); syncErr != nil {
-		_ = os.Remove(tempFilePath)
+		_ = storage.Remove(tempFilePath)
 		return false
 	}
 	return true

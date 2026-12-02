@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/go-ffmpeg/ops"
 	"github.com/gtsteffaniak/go-logger/logger"
 )
@@ -22,7 +22,7 @@ func (s *Service) GenerateVideoPreview(ctx context.Context, videoPath, previewSi
 	}
 
 	// Validate file exists before processing
-	if _, err := os.Stat(videoPath); err != nil {
+	if _, err := storage.Stat(videoPath); err != nil {
 		logger.Errorf("Video file does not exist or is not accessible: '%s': %v", videoPath, err)
 		return nil, fmt.Errorf("video file not accessible: %w", err)
 	}

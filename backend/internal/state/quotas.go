@@ -88,6 +88,27 @@ func InitQuotas(cfg settings.Database) error {
 	return nil
 }
 
+// reloadFolderQuotas re-reads folder quota definitions from SQLite, keeping
+// in-memory counters and reservations. Used when an external process changed
+// quota rows (see user_cache_watcher.go).
+func reloadFolderQuotas() {
+	if sqlDb == nil {
+		return
+	}
+	rows, err := sqlDb.GetAllFolderQuotas()
+	if err != nil {
+		logger.Errorf("reload folder quotas: %v", err)
+		return
+	}
+	quotasMux.Lock()
+	folderQuotasByID = make(map[string]*quota.FolderQuota)
+	folderQuotasBySource = make(map[string][]string)
+	for _, q := range rows {
+		storeFolderQuota(q)
+	}
+	quotasMux.Unlock()
+}
+
 func storeFolderQuota(q quota.FolderQuota) {
 	copyQ := q
 	folderQuotasByID[q.ID] = &copyQ

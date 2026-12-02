@@ -3,9 +3,9 @@ package indexing
 import (
 	"errors"
 	"io/fs"
-	"os"
 	"sync"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/go-logger/logger"
 )
 
@@ -68,7 +68,7 @@ func checkNotAllVanished(dirPath string, total, vanished int) error {
 	if total == 0 || vanished != total {
 		return nil
 	}
-	_, err := os.Stat(dirPath)
+	_, err := storage.Stat(dirPath)
 	if err == nil {
 		return nil
 	}

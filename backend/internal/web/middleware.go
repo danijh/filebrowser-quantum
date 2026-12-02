@@ -585,10 +585,11 @@ func getJwtUser(w http.ResponseWriter, r *http.Request, data *requestContext, fn
 	// A valid session token already carried by the request (e.g. the session
 	// cookie set on a previous JwtAuth request) is reused so every request does
 	// not register a new session hash.
+	sameSite := jwtSessionCookieSameSite()
 	if data.Token == "" {
 		if existing, expiresAt := reusableSessionToken(r, user); existing != "" {
 			data.Token = existing
-			SetSessionCookie(w, r, existing, expiresAt)
+			SetSessionCookieSameSite(w, r, existing, expiresAt, sameSite)
 		}
 	}
 	if data.Token == "" {
@@ -599,7 +600,7 @@ func getJwtUser(w http.ResponseWriter, r *http.Request, data *requestContext, fn
 		}
 		data.Token = tokenString
 		expires := time.Hour * time.Duration(settings.Config.Auth.TokenExpirationHours)
-		SetSessionCookie(w, r, tokenString, time.Now().Add(expires).Add(time.Minute*30))
+		SetSessionCookieSameSite(w, r, tokenString, time.Now().Add(expires).Add(time.Minute*30), sameSite)
 	}
 
 	// Call the handler function, passing in the context (or return OK if no handler)

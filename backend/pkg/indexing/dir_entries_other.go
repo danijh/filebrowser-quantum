@@ -8,13 +8,26 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 )
 
 // readDirFileInfos lists dir as FileInfos. Each entry is stat'ed with DirEntry.Info(), which on Windows
 // reuses the directory read data and on Unix lstats by path. An entry skipped by skipEntry (permission
 // or not-exist) is left out; any other error fails the listing. If every name was skipped as not-exist
 // (e.g. the directory was renamed mid-scan), the listing fails instead of returning an empty success.
-func readDirFileInfos(dir *os.File) ([]os.FileInfo, error) {
+func readDirFileInfos(dir storage.File) ([]fs.FileInfo, error) {
+	if f, ok := dir.(*os.File); ok {
+		return readDirFileInfosOS(f)
+	}
+	return readDirFileInfosGeneric(dir)
+}
+
+// readDirFileInfosOS lists dir as FileInfos. Each entry is stat'ed with DirEntry.Info(), which on Windows
+// reuses the directory read data and on Unix lstats by path. An entry skipped by skipEntry (permission
+// or not-exist) is left out; any other error fails the listing. If every name was skipped as not-exist
+// (e.g. the directory was renamed mid-scan), the listing fails instead of returning an empty success.
+func readDirFileInfosOS(dir *os.File) ([]fs.FileInfo, error) {
 	dirPath := dir.Name()
 	entries, err := dir.ReadDir(-1)
 	if err != nil {
@@ -63,7 +76,7 @@ func readDirByName(dir *os.File, origErr error) ([]os.FileInfo, error) {
 	infos := make([]os.FileInfo, 0, len(names))
 	vanished := 0
 	for _, name := range names {
-		fi, err := os.Lstat(filepath.Join(dirPath, name))
+		fi, err := storage.Lstat(filepath.Join(dirPath, name))
 		if err != nil {
 			if !skipEntry(dirPath, name, err) {
 				return nil, err

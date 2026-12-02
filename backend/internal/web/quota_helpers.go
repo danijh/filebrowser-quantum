@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/adapters/fs/files"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/adapters/fs/fileutils"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/access"
@@ -50,7 +51,7 @@ func buildUploadQuotaContext(principal *users.User, sourceName, sourcePath, full
 		HasKnownSize:    hasTotalSize,
 	}
 	if realPath != "" {
-		stat, err := os.Stat(realPath)
+		stat, err := storage.Stat(realPath)
 		if err == nil && !stat.IsDir() {
 			ctx.PriorFileSize = stat.Size()
 			ctx.HasPriorFileSize = true
@@ -115,21 +116,21 @@ func sanitizePutFinalizeError(err error) (int, error) {
 // The bool is true when the quota reservation should still be released by the caller.
 func finalizeQuotaPut(quotaCtx quota.UploadContext, tempPath, realPath, sourceName string, written, totalSize int64, hasTotalSize bool, contentLength int64) (bool, error) {
 	if err := validateReceivedBytes(written, totalSize, hasTotalSize, contentLength); err != nil {
-		_ = os.Remove(tempPath)
+		_ = storage.Remove(tempPath)
 		return true, err
 	}
-	if info, err := os.Stat(realPath); err == nil {
+	if info, err := storage.Stat(realPath); err == nil {
 		// Do not transfer setuid/setgid bits to new contents without preserving ownership.
-		if err = os.Chmod(tempPath, info.Mode().Perm()); err != nil {
-			_ = os.Remove(tempPath)
+		if err = storage.Chmod(tempPath, info.Mode().Perm()); err != nil {
+			_ = storage.Remove(tempPath)
 			return true, err
 		}
 	} else if !os.IsNotExist(err) {
-		_ = os.Remove(tempPath)
+		_ = storage.Remove(tempPath)
 		return true, err
 	}
 	if err := fileutils.MoveFile(tempPath, realPath); err != nil {
-		_ = os.Remove(tempPath)
+		_ = storage.Remove(tempPath)
 		return true, err
 	}
 	if shouldRefreshIndexAfterPut(sourceName) {
@@ -176,7 +177,7 @@ func putResourceWithQuota(w http.ResponseWriter, r *http.Request, d *Context, so
 	if !state.AccessPermittedAtRealPath(idx, permUser, realPath, access.IsDirAtRealPath(realPath)) {
 		return http.StatusForbidden, fmt.Errorf("access denied to path %s", fullIndexPath)
 	}
-	if stat, statErr := os.Stat(realPath); statErr == nil && stat.IsDir() {
+	if stat, statErr := storage.Stat(realPath); statErr == nil && stat.IsDir() {
 		return http.StatusMethodNotAllowed, errPutPathIsDirectory
 	}
 
@@ -199,12 +200,12 @@ func putResourceWithQuota(w http.ResponseWriter, r *http.Request, d *Context, so
 	}
 	quotaReserved = true
 
-	if err = os.MkdirAll(filepath.Dir(realPath), fileutils.EffectiveDirPerm()); err != nil {
+	if err = storage.MkdirAll(filepath.Dir(realPath), fileutils.EffectiveDirPerm()); err != nil {
 		return sanitizePutWriteError(err)
 	}
 
 	tempFilePath := uploadTempPath(realPath, sessionID)
-	outFile, err := os.OpenFile(tempFilePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fileutils.PermFile)
+	outFile, err := storage.OpenFile(tempFilePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fileutils.PermFile)
 	if err != nil {
 		return sanitizePutWriteError(err)
 	}
@@ -212,11 +213,11 @@ func putResourceWithQuota(w http.ResponseWriter, r *http.Request, d *Context, so
 	written, copyErr := io.Copy(outFile, r.Body)
 	closeErr := outFile.Close()
 	if copyErr != nil {
-		_ = os.Remove(tempFilePath)
+		_ = storage.Remove(tempFilePath)
 		return sanitizePutWriteError(copyErr)
 	}
 	if closeErr != nil {
-		_ = os.Remove(tempFilePath)
+		_ = storage.Remove(tempFilePath)
 		return sanitizePutWriteError(closeErr)
 	}
 

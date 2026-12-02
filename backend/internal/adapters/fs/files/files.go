@@ -16,6 +16,7 @@ import (
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/errors"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/ffmpeg"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing/iteminfo"
@@ -445,7 +446,7 @@ func generateOfficeId(realPath string) string {
 // and optionally extracts duration using the ffmpeg service with concurrency control
 // If ffmpegService is nil, a new service will be created (for backward compatibility)
 func extractAudioMetadata(ctx context.Context, item *iteminfo.ExtendedItemInfo, realPath string, getArt bool, getDuration bool, ffmpegService *ffmpeg.FFmpegService) error {
-	file, err := os.Open(realPath)
+	file, err := storage.Open(realPath)
 	if err != nil {
 		return err
 	}
@@ -518,7 +519,7 @@ var lyricsSidecarExts = []string{".elrc", ".lrc", ".srt", ".vtt"}
 
 func lyricsSidecar(dir, nameWithoutExt, ext string) (path string, ok bool) {
 	sidecarPath := filepath.Join(dir, nameWithoutExt+ext)
-	info, err := os.Lstat(sidecarPath)
+	info, err := storage.Lstat(sidecarPath)
 	if err != nil {
 		return "", false
 	}
@@ -540,7 +541,7 @@ func findLyricsSidecar(realPath string) (data []byte, ext string, ok bool) {
 		if !candOk {
 			continue
 		}
-		data, err := os.ReadFile(sidecarPath)
+		data, err := storage.ReadFile(sidecarPath)
 		if err != nil {
 			continue
 		}
@@ -561,7 +562,7 @@ func hasLyricsSidecar(realPath string) bool {
 		if !ok {
 			continue
 		}
-		f, err := os.Open(sidecarPath)
+		f, err := storage.Open(sidecarPath)
 		if err != nil {
 			continue
 		}
@@ -586,7 +587,7 @@ func ExtractLyrics(realPath string) (string, string, error) {
 	if data, ext, ok := findLyricsSidecar(realPath); ok {
 		return string(data), ext, nil
 	}
-	file, err := os.Open(realPath)
+	file, err := storage.Open(realPath)
 	if err != nil {
 		return "", "", err
 	}
@@ -663,13 +664,13 @@ func DeleteFiles(source, boundIndexPath, indexPath string, isDir bool) error {
 
 	if index.Config.ResolvedRules.IndexingDisabled {
 		// Indexing disabled, just delete the file
-		return os.RemoveAll(realPath)
+		return storage.RemoveAll(realPath)
 	}
 
 	indexPath = index.MakeIndexPath(indexPath, isDir).String()
 
 	// Perform the physical deletion
-	err = os.RemoveAll(realPath)
+	err = storage.RemoveAll(realPath)
 	if err != nil {
 		return err
 	}
@@ -712,7 +713,7 @@ func RefreshIndex(source string, path string, isDir bool, recursive bool) error 
 	realPath, _, _ := idx.GetRealPath(path)
 	isSymlink := false
 	if realPath != "" {
-		if fileInfo, err := os.Lstat(realPath); err == nil {
+		if fileInfo, err := storage.Lstat(realPath); err == nil {
 			isSymlink = fileInfo.Mode()&os.ModeSymlink != 0
 		}
 	}
@@ -768,7 +769,7 @@ func validateMoveDestination(src, dst string, isSrcDir bool) error {
 	// Check if destination parent directory exists
 	dstParent := filepath.Dir(dst)
 	if dstParent != "." && dstParent != "/" {
-		if _, err := os.Stat(dstParent); os.IsNotExist(err) {
+		if _, err := storage.Stat(dstParent); os.IsNotExist(err) {
 			return fmt.Errorf("destination directory does not exist: '%s'", dstParent)
 		}
 	}
@@ -937,9 +938,9 @@ func WriteDirectory(boundIndexPath string, opts utils.FileOptions) error {
 
 	var stat os.FileInfo
 	// Check if the destination exists and is a file
-	if stat, err = os.Stat(realPath); err == nil && !stat.IsDir() {
+	if stat, err = storage.Stat(realPath); err == nil && !stat.IsDir() {
 		// If it's a file and we're trying to create a directory, remove the file first
-		err = os.Remove(realPath)
+		err = storage.Remove(realPath)
 		if err != nil {
 			return fmt.Errorf("could not remove existing file to create directory: %v", err)
 		}
@@ -947,13 +948,13 @@ func WriteDirectory(boundIndexPath string, opts utils.FileOptions) error {
 
 	// Ensure the parent directories exist
 	// Permissions are set by MkdirAll (subject to umask, which is usually acceptable)
-	err = os.MkdirAll(realPath, fileutils.PermDir)
+	err = storage.MkdirAll(realPath, fileutils.PermDir)
 	if err != nil {
 		return err
 	}
 
 	// Explicitly set directory permissions to bypass umask
-	err = os.Chmod(realPath, fileutils.PermDir)
+	err = storage.Chmod(realPath, fileutils.PermDir)
 	if err != nil {
 		// Handle chmod error gracefully
 		logger.Debugf("Could not set file permissions for %s (this may be expected in restricted environments): %v", realPath, err)
@@ -1001,13 +1002,13 @@ func writeFile(source, boundIndexPath, path string, in io.Reader) error {
 	}
 	// Ensure the parent directories exist
 	parentDir := filepath.Dir(realPath)
-	err = os.MkdirAll(parentDir, fileutils.PermDir)
+	err = storage.MkdirAll(parentDir, fileutils.PermDir)
 	if err != nil {
 		return err
 	}
 	applyDefaultFilePerm := false
 	var stat os.FileInfo
-	stat, err = os.Stat(realPath)
+	stat, err = storage.Stat(realPath)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			return fmt.Errorf("stat file: %w", err)
@@ -1020,7 +1021,7 @@ func writeFile(source, boundIndexPath, path string, in io.Reader) error {
 	// Open the file for writing (create if it doesn't exist, truncate if it does)
 	// For new files: permissions are set to fileutils.PermFile (subject to umask, then Chmod bypasses umask)
 	// For existing regular files: do not Chmod so saves preserve mode and special bits
-	file, err := os.OpenFile(realPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, fileutils.PermFile)
+	file, err := storage.OpenFile(realPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, fileutils.PermFile)
 	if err != nil {
 		return err
 	}
@@ -1033,7 +1034,7 @@ func writeFile(source, boundIndexPath, path string, in io.Reader) error {
 	}
 
 	if applyDefaultFilePerm {
-		err = os.Chmod(realPath, fileutils.PermFile)
+		err = storage.Chmod(realPath, fileutils.PermFile)
 		if err != nil {
 			logger.Debugf("Could not set file permissions for %s (this may be expected in restricted environments): %v", realPath, err)
 		}
@@ -1075,7 +1076,7 @@ func getContent(realPath string) (string, error) {
 	}
 
 	// It's a text file, read and return the content
-	content, err := os.ReadFile(realPath)
+	content, err := storage.ReadFile(realPath)
 	if err != nil {
 		return "", err
 	}
@@ -1097,7 +1098,7 @@ func IsSymlink(mode os.FileMode) bool {
 }
 
 func Exists(path string) bool {
-	_, err := os.Stat(path)
+	_, err := storage.Stat(path)
 	if err == nil {
 		return true
 	}

@@ -25,6 +25,7 @@ import (
 	commonerrors "github.com/gtsteffaniak/filebrowser/backend/internal/errors"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/quota"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing/iteminfo"
@@ -281,7 +282,7 @@ func (ffs *filteredFileSystem) requireCreatePermissionForNewFile(requestPath str
 	if err != nil {
 		return err
 	}
-	if _, statErr := os.Stat(realPath); os.IsNotExist(statErr) {
+	if _, statErr := storage.Stat(realPath); os.IsNotExist(statErr) {
 		return fmt.Errorf("create permission required")
 	}
 	return nil
@@ -306,7 +307,7 @@ func (ff *filteredFile) Close() error {
 		dir, ok := ff.fs.fs.(webdav.Dir)
 		if ok {
 			realPath := filepath.Join(string(dir), filepath.FromSlash(ff.requestPath))
-			if chtimesErr := os.Chtimes(realPath, time.Now(), ff.desiredMtime); chtimesErr != nil {
+			if chtimesErr := storage.Chtimes(realPath, time.Now(), ff.desiredMtime); chtimesErr != nil {
 				logger.Errorf("failed to set mtime on %s: %v", realPath, chtimesErr)
 			}
 		}
@@ -388,7 +389,7 @@ func (f *quotaPutFile) Close() error {
 	}
 
 	if err := f.File.Close(); err != nil {
-		_ = os.Remove(f.tempPath)
+		_ = storage.Remove(f.tempPath)
 		if f.quotaReserved {
 			releaseUploadQuota(f.quotaCtx.SessionID)
 		}
@@ -396,7 +397,7 @@ func (f *quotaPutFile) Close() error {
 	}
 
 	if f.writeErr != nil {
-		_ = os.Remove(f.tempPath)
+		_ = storage.Remove(f.tempPath)
 		if f.quotaReserved {
 			releaseUploadQuota(f.quotaCtx.SessionID)
 		}
@@ -416,7 +417,7 @@ func (f *quotaPutFile) Close() error {
 	f.quotaReserved = false
 
 	if !f.desiredMtime.IsZero() {
-		if chtimesErr := os.Chtimes(f.realPath, time.Now(), f.desiredMtime); chtimesErr != nil {
+		if chtimesErr := storage.Chtimes(f.realPath, time.Now(), f.desiredMtime); chtimesErr != nil {
 			logger.Errorf("failed to set mtime on %s: %v", f.realPath, chtimesErr)
 		}
 	}
@@ -532,7 +533,7 @@ func (ffs *filteredFileSystem) OpenFile(ctx context.Context, requestPath string,
 						_, clientErr := sanitizePutPathError(pathErr)
 						return nil, clientErr
 					}
-					if stat, statErr := os.Stat(realPath); statErr == nil && stat.IsDir() {
+					if stat, statErr := storage.Stat(realPath); statErr == nil && stat.IsDir() {
 						return nil, fmt.Errorf("path is a directory")
 					}
 					totalSize, hasTotalSize, sizeErr := parsePutTotalSize(ffs.httpReq)
@@ -545,11 +546,11 @@ func (ffs *filteredFileSystem) OpenFile(ctx context.Context, requestPath string,
 						return nil, quotaErr
 					}
 
-					if err := os.MkdirAll(filepath.Dir(realPath), fileutils.EffectiveDirPerm()); err != nil {
+					if err := storage.MkdirAll(filepath.Dir(realPath), fileutils.EffectiveDirPerm()); err != nil {
 						return nil, err
 					}
 					tempPath := uploadTempPath(realPath, sessionID)
-					tempFile, err := os.OpenFile(tempPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fileutils.PermFile)
+					tempFile, err := storage.OpenFile(tempPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fileutils.PermFile)
 					if err != nil {
 						releaseUploadQuota(sessionID)
 						return nil, err
@@ -785,6 +786,9 @@ func webDAVHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, err
 	scopePath, _, err := idx.GetRealPath(scopeRel)
 	if err != nil {
 		return http.StatusNotFound, err
+	}
+	if storage.IsRemote(scopePath) {
+		return http.StatusNotImplemented, fmt.Errorf("WebDAV is not supported for remote storage sources")
 	}
 
 	// Construct the WebDAV prefix from BaseURL

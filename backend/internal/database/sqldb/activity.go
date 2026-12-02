@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/activity"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 )
 
 // BulkInsertActivity inserts activity rows in a single transaction.
@@ -411,4 +411,3 @@ func escapeLikePrefix(prefix string) string {
 	b.WriteByte('%')
 	return b.String()
 }
-

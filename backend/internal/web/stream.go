@@ -7,7 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"os"
+	"net/url"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing/iteminfo"
@@ -491,11 +492,31 @@ func ServeSingleFile(w http.ResponseWriter, r *http.Request, d *Context, source 
 	if err != nil {
 		return realPathErrStatus(err), err
 	}
-	if st, statErr := os.Stat(realPath); statErr == nil {
+	if st, statErr := storage.Stat(realPath); statErr == nil {
 		isDir = st.IsDir()
 	}
 	if !state.AccessPermittedAtRealPath(idx, permUser, realPath, isDir) {
 		return http.StatusForbidden, fmt.Errorf("access denied to path %s", scopedFilePath)
+	}
+
+	// Remote backends (S3): hand the client a presigned URL so large downloads
+	// go straight to the object store instead of proxying through the backend.
+	// Skipped for range-only media streaming and bandwidth-limited shares, which
+	// need backend-controlled responses.
+	if !opts.RangeOnly && r.Method == http.MethodGet && storage.IsRemote(realPath) &&
+		(d.Share.Hash == "" || d.Share.MaxBandwidth == 0) {
+		dispositionType := "attachment"
+		if opts.ForceInline || r.URL.Query().Get("inline") == "true" {
+			dispositionType = "inline"
+		}
+		contentDisposition := fmt.Sprintf("%s; filename=%q; filename*=utf-8''%s",
+			dispositionType, toASCIIFilename(displayFileName), url.PathEscape(displayFileName))
+		if presigned, err := storage.PresignDownload(realPath, contentDisposition); err == nil {
+			http.Redirect(w, r, presigned, http.StatusFound)
+			return http.StatusFound, nil
+		} else if !errors.Is(err, storage.ErrNoPresigner) {
+			logger.Warningf("presign download failed for %s, falling back to proxy: %v", realPath, err)
+		}
 	}
 
 	isOnlyOffice := IsOnlyOfficeCompatibleFile(displayFileName) && settings.Config.Integrations.OnlyOffice.Url != ""
@@ -508,7 +529,7 @@ func ServeSingleFile(w http.ResponseWriter, r *http.Request, d *Context, source 
 		}
 	}
 
-	fd, err := os.Open(realPath)
+	fd, err := storage.Open(realPath)
 	if err != nil {
 		if isOnlyOffice && logContext != nil {
 			SendOnlyOfficeLogEvent(logContext, "ERROR", "download",

@@ -970,6 +970,137 @@ export function post(
   }
 }
 
+/**
+ * Requests a presigned PUT URL for a remote (e.g. S3) destination.
+ * Resolves to { url, method, sessionId }; url is empty when the backend or
+ * source does not support presigned uploads — callers must fall back to post().
+ * Rejects with HttpError on real errors (quota, permissions, conflicts).
+ */
+export async function presignUpload(source, path, size, overwrite, sessionId, contentType) {
+  if (!source || source === undefined || source === null) {
+    throw new Error('no source provided')
+  }
+  const apiPath = getApiPath('resources/presign-upload', {
+    path: path,
+    source: source,
+    override: overwrite,
+    ...(contentType && { contentType }),
+  })
+  const res = await fetchURL(apiPath, {
+    method: 'POST',
+    headers: {
+      'X-File-Total-Size': String(size),
+      'X-File-Upload-Session': sessionId,
+    },
+  })
+  return res.json()
+}
+
+/** Public-share variant of presignUpload. */
+export async function presignUploadPublic(hash, path, size, overwrite, sessionId, contentType) {
+  if (!hash || hash === undefined || hash === null) {
+    throw new Error('no hash provided')
+  }
+  const apiPath = getPublicApiPath('resources/presign-upload', {
+    path: path,
+    hash: hash,
+    override: overwrite,
+    ...(contentType && { contentType }),
+  })
+  const res = await fetchURL(apiPath, {
+    method: 'POST',
+    headers: {
+      ...sharePublicAuthHeaders(hash),
+      'X-File-Total-Size': String(size),
+      'X-File-Upload-Session': sessionId,
+    },
+  })
+  return res.json()
+}
+
+/** Finalizes a presigned upload on the backend (index refresh, quota commit, activity). */
+export async function uploadComplete(source, path, size, sessionId) {
+  if (!source || source === undefined || source === null) {
+    throw new Error('no source provided')
+  }
+  const apiPath = getApiPath('resources/upload-complete', { path, source })
+  await fetchURL(apiPath, {
+    method: 'POST',
+    headers: {
+      'X-File-Total-Size': String(size),
+      'X-File-Upload-Session': sessionId,
+    },
+  })
+}
+
+/** Public-share variant of uploadComplete. */
+export async function uploadCompletePublic(hash, path, size, sessionId) {
+  if (!hash || hash === undefined || hash === null) {
+    throw new Error('no hash provided')
+  }
+  const apiPath = getPublicApiPath('resources/upload-complete', { path, hash })
+  await fetchURL(apiPath, {
+    method: 'POST',
+    headers: {
+      ...sharePublicAuthHeaders(hash),
+      'X-File-Total-Size': String(size),
+      'X-File-Upload-Session': sessionId,
+    },
+  })
+}
+
+/**
+ * PUTs a file directly to a presigned URL (e.g. S3) with upload progress.
+ * Returns a promise exposing .xhr and .abort like post()/postPublic().
+ */
+export function putPresigned(url, file, onupload, onsent, contentType = "") {
+  const opState = { xhr: null, aborted: false }
+
+  const promise = new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    opState.xhr = request
+    request.open('PUT', url, true)
+    // Only send Content-Type when it was signed into the presigned URL.
+    if (contentType) {
+      request.setRequestHeader('Content-Type', contentType)
+    }
+    if (typeof onupload === 'function') {
+      request.upload.onprogress = (event) => {
+        if (event.lengthComputable) {
+          onupload(Math.round((event.loaded / event.total) * 100))
+        }
+      }
+    }
+    if (typeof onsent === 'function') {
+      request.upload.onload = () => onsent()
+    }
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) {
+        resolve(request.responseText)
+        return
+      }
+      const error = new Error(`Presigned upload failed (${request.status})`)
+      error.status = request.status
+      reject(error)
+    }
+    request.onerror = () => reject(new Error('Network error'))
+    request.onabort = () => reject(new Error('Upload aborted'))
+    request.send(file)
+  })
+
+  void Object.defineProperty(promise, 'xhr', {
+    get: () => opState.xhr,
+    enumerable: true,
+  })
+  promise.abort = () => {
+    opState.aborted = true
+    if (opState.xhr && opState.xhr.readyState !== XMLHttpRequest.DONE) {
+      opState.xhr.abort()
+    }
+  }
+  return promise
+}
+
 export async function moveCopy(
   items,
   action = 'copy',

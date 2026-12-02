@@ -4,8 +4,8 @@ package imagemeta
 
 import (
 	"encoding/binary"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"io"
-	"os"
 )
 
 const (
@@ -46,7 +46,7 @@ type tiffTag struct {
 // readTIFFScanWindow reads the bounded IFD scan window (up to tiffIFDScanLimit bytes) of f.
 // It validates the 8-byte TIFF header first, so non-TIFF files such as JPEGs are rejected
 // without allocating or reading the full window. ok is false for non-TIFF or too-short files.
-func readTIFFScanWindow(f *os.File) (header []byte, order binary.ByteOrder, ifd0 uint32, ok bool, err error) {
+func readTIFFScanWindow(f storage.File) (header []byte, order binary.ByteOrder, ifd0 uint32, ok bool, err error) {
 	info, err := f.Stat()
 	if err != nil {
 		return nil, nil, 0, false, err
@@ -80,7 +80,7 @@ func readTIFFScanWindow(f *os.File) (header []byte, order binary.ByteOrder, ifd0
 
 // collectTIFFPreviewCandidates walks TIFF IFDs (including SubIFDs) for embedded
 // JPEG preview offset/length pairs that imagemeta does not surface.
-func collectTIFFPreviewCandidates(f *os.File) ([]previewCandidate, error) {
+func collectTIFFPreviewCandidates(f storage.File) ([]previewCandidate, error) {
 	header, order, ifd0, ok, err := readTIFFScanWindow(f)
 	if err != nil || !ok {
 		return nil, err
@@ -131,7 +131,7 @@ func collectTIFFPreviewCandidates(f *os.File) ([]previewCandidate, error) {
 
 // extractTIFFOrientation reads standard TIFF IFD0 Orientation (0x0112) as a fallback
 // when full EXIF decoding fails.
-func extractTIFFOrientation(f *os.File) uint16 {
+func extractTIFFOrientation(f storage.File) uint16 {
 	header, order, ifd0, ok, err := readTIFFScanWindow(f)
 	if err != nil || !ok || ifd0 == 0 {
 		return 0

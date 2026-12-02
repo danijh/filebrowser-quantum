@@ -83,7 +83,7 @@ func ExtractToken(r *http.Request) (string, error) {
 // across different authentication methods (proxy, JWT, LDAP, OIDC).
 // When groupsPresent is false the groups claim was omitted and existing memberships are left unchanged.
 // When groupsPresent is true, groups (including empty) are synced into access-control GroupMap.
-func getOrCreateAuthenticatedUser(username string, loginMethod users.LoginMethod, isAdmin bool, groups []string, groupsPresent bool) (*users.User, error) {
+func getOrCreateAuthenticatedUser(username string, loginMethod users.LoginMethod, isAdmin bool, groups []string, groupsPresent bool, allowCreate bool) (*users.User, error) {
 	if err := ensureUserInAllowedGroups(loginMethod, groups); err != nil {
 		return nil, err
 	}
@@ -93,6 +93,9 @@ func getOrCreateAuthenticatedUser(username string, loginMethod users.LoginMethod
 	if err != nil {
 		if !libError.Is(err, errors.ErrNotExist) {
 			return nil, err
+		}
+		if !allowCreate {
+			return nil, fmt.Errorf("user %q not found", username)
 		}
 		// Auto-create user on first authentication
 		user := users.User{
@@ -131,8 +134,11 @@ func getOrCreateAuthenticatedUser(username string, loginMethod users.LoginMethod
 			}
 		}
 	}
-	// Verify login method matches
-	if userValue.LoginMethod != loginMethod {
+	// Verify login method matches. Exception: accounts provisioned by an
+	// external system (e.g. a billing sync) keep loginMethod "password" while
+	// also accepting JWT assertions signed with the shared JwtAuth secret.
+	if userValue.LoginMethod != loginMethod &&
+		!(loginMethod == users.LoginMethodJwt && userValue.LoginMethod == users.LoginMethodPassword) {
 		logger.Debugf("login rejected: user %q attempted %s login but account loginMethod is %q", username, loginMethod, userValue.LoginMethod)
 		return nil, errors.ErrWrongLoginMethod
 	}
@@ -188,7 +194,7 @@ func SetupProxyUser(r *http.Request, data *Context, proxyUser string) (*users.Us
 	groups, groupsPresent := auth.ExtractGroupsFromHeader(r, proxyCfg.GroupsClaim)
 	isAdmin := isAdminFromGroups(proxyCfg.AdminGroup, groups)
 
-	return getOrCreateAuthenticatedUser(proxyUser, users.LoginMethodProxy, isAdmin, groups, groupsPresent)
+	return getOrCreateAuthenticatedUser(proxyUser, users.LoginMethodProxy, isAdmin, groups, groupsPresent, true)
 }
 
 // setupJwtUser retrieves or creates a user based on external JWT token claims
@@ -199,7 +205,7 @@ func SetupJwtUser(r *http.Request, data *Context, username string, claims map[st
 	groups := auth.ExtractGroupsFromClaims(claims, groupsClaim)
 	isAdmin := isAdminFromGroups(jwtCfg.AdminGroup, groups)
 
-	return getOrCreateAuthenticatedUser(username, users.LoginMethodJwt, isAdmin, groups, groupsPresent)
+	return getOrCreateAuthenticatedUser(username, users.LoginMethodJwt, isAdmin, groups, groupsPresent, !settings.Config.Auth.Methods.JwtAuth.DisableUserCreation)
 }
 
 // loginHandler handles user authentication via password.
@@ -573,7 +579,9 @@ func sessionCookie(r *http.Request, token string, expiresTime time.Time, maxAge 
 		Path:     "/",
 		SameSite: sameSite,
 		HttpOnly: true,
-		Secure:   requestScheme(r) == "https",
+		// SameSite=None cookies are rejected by browsers without Secure;
+		// http://localhost is a trustworthy origin so this is safe there too.
+		Secure:   requestScheme(r) == "https" || sameSite == http.SameSiteNoneMode,
 		Expires:  expiresTime,
 		MaxAge:   maxAge,
 	}
@@ -581,7 +589,26 @@ func sessionCookie(r *http.Request, token string, expiresTime time.Time, maxAge 
 
 // SetSessionCookie sets the authentication token as an HTTP cookie.
 func SetSessionCookie(w http.ResponseWriter, r *http.Request, token string, expiresTime time.Time) {
-	http.SetCookie(w, sessionCookie(r, token, expiresTime, 0, http.SameSiteStrictMode))
+	SetSessionCookieSameSite(w, r, token, expiresTime, http.SameSiteStrictMode)
+}
+
+// SetSessionCookieSameSite is SetSessionCookie with an explicit SameSite mode,
+// used by external JWT logins that may be embedded in cross-site iframes.
+func SetSessionCookieSameSite(w http.ResponseWriter, r *http.Request, token string, expiresTime time.Time, sameSite http.SameSite) {
+	http.SetCookie(w, sessionCookie(r, token, expiresTime, 0, sameSite))
+}
+
+// jwtSessionCookieSameSite maps the configured jwt.sessionCookieSameSite value
+// to an http.SameSite mode.
+func jwtSessionCookieSameSite() http.SameSite {
+	switch settings.Config.Auth.Methods.JwtAuth.SessionCookieSameSite {
+	case "none":
+		return http.SameSiteNoneMode
+	case "lax":
+		return http.SameSiteLaxMode
+	default:
+		return http.SameSiteStrictMode
+	}
 }
 
 // applyNamedApiTokenGlobalCaps intersects owner globals with stored caps for named custom API tokens.

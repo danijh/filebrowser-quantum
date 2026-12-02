@@ -17,6 +17,7 @@ import (
 	"github.com/gtsteffaniak/filebrowser/backend/internal/icons"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/preview"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage/s3fs"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/version"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/web"
@@ -131,6 +132,11 @@ func StartFilebrowser() {
 	isNewDb, err := indexing.InitializeIndexDB()
 	if err != nil {
 		logger.Fatalf("Failed to initialize index database: %v", err)
+	}
+
+	// Mount S3-backed sources into the storage registry before indexing.
+	if err := s3fs.RegisterSources(settings.Config.Server.SourceMap); err != nil {
+		logger.Fatalf("Failed to initialize S3 sources: %v", err)
 	}
 
 	// Index metadata persistence is wired from app.WireServices during initializeDatabase.

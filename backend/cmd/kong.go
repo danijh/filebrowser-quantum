@@ -42,18 +42,33 @@ type SetRuleCmd struct {
 }
 
 type UserCmd struct {
-	Set     UserSetCmd     `cmd:"" name:"set" help:"Create or update a password-authenticated user"`
-	Promote UserPromoteCmd `cmd:"" name:"promote" help:"Grant admin permissions without changing password"`
+	Set       UserSetCmd       `cmd:"" name:"set" help:"Create or update a password-authenticated user"`
+	Promote   UserPromoteCmd   `cmd:"" name:"promote" help:"Grant admin permissions without changing password"`
+	ScopeSync UserScopeSyncCmd `cmd:"" name:"scope-sync" help:"Replace a user's scopes for one source (external provisioning)"`
+	QuotaSync UserQuotaSyncCmd `cmd:"" name:"quota-sync" help:"Replace a user's folder quotas for one source (external provisioning)"`
 }
 
 type UserPromoteCmd struct {
 	Username string `arg:"" help:"Username to promote"`
 }
 
+type UserScopeSyncCmd struct {
+	Username string `arg:"" help:"Username"`
+	Source   string `name:"source" help:"Source name or backend path (e.g. juicefs or /juicefs)"`
+	Scopes   string `name:"scopes" help:"JSON array of scopes to set for that source, e.g. [{\"scope\":\"/folder\",\"quotaBytes\":1073741824}]"`
+}
+
+type UserQuotaSyncCmd struct {
+	Username string `arg:"" help:"Username"`
+	Source   string `name:"source" help:"Source name or backend path (e.g. juicefs or /juicefs)"`
+	Quotas   string `name:"quotas" help:"JSON array of folder quotas to set for that user, e.g. [{\"path\":\"/folder\",\"limitBytes\":1073741824}]"`
+}
+
 type UserSetCmd struct {
-	Username string       `arg:"" help:"Username"`
-	Password passwordFlag `name:"password" help:"Password; omit value to prompt (TTY) or read stdin (pipe)"`
-	Admin    bool         `short:"a" name:"admin" help:"Grant admin permissions"`
+	Username     string       `arg:"" help:"Username"`
+	Password     passwordFlag `name:"password" help:"Password; omit value to prompt (TTY) or read stdin (pipe)"`
+	PasswordHash string       `name:"password-hash" help:"Pre-hashed bcrypt password (e.g. $2y$...); mutually exclusive with --password"`
+	Admin        bool         `short:"a" name:"admin" help:"Grant admin permissions"`
 }
 
 // passwordFlag accepts --password VALUE (inline) or --password alone (prompt/pipe).
@@ -121,6 +136,7 @@ type cliRoot struct {
 	Init    initCmd    `cmd:"" name:"init" hidden:"" help:"Initialize the database or migrate from a legacy database"`
 	Set     SetCmd     `cmd:"" name:"set" help:"Set configuration values (deprecated: use 'user set' for users)"`
 	User    UserCmd    `cmd:"" name:"user" help:"User management"`
+	B2      B2Cmd      `cmd:"" name:"b2" help:"Backblaze B2 control-plane commands (app key/bucket provisioning)"`
 }
 
 func (versionCmd) Run() error {
@@ -152,7 +168,7 @@ func (s *SetCmd) Run(ctx *kong.Context) error {
 	if len(userInfo) < 2 || userInfo[0] == "" || userInfo[1] == "" {
 		return fmt.Errorf("not enough info to create user: \"set -u username,password\", only provided %v", strings.Split(s.User, ","))
 	}
-	return setUser(userInfo[0], userInfo[1], s.Admin)
+	return setUser(userInfo[0], userInfo[1], "", s.Admin)
 }
 
 func (r *SetRuleCmd) Run() error {
@@ -164,15 +180,29 @@ func (r *SetRuleCmd) Run() error {
 }
 
 func (u *UserSetCmd) Run(globals *Globals) error {
+	if u.PasswordHash != "" {
+		if u.Password.Provided {
+			return fmt.Errorf("--password and --password-hash are mutually exclusive")
+		}
+		return setUser(u.Username, "", u.PasswordHash, u.Admin)
+	}
 	password, err := u.Password.resolve(globals.NoInput)
 	if err != nil {
 		return err
 	}
-	return setUser(u.Username, password, u.Admin)
+	return setUser(u.Username, password, "", u.Admin)
 }
 
 func (p *UserPromoteCmd) Run() error {
 	return promoteUser(p.Username)
+}
+
+func (s *UserScopeSyncCmd) Run() error {
+	return syncUserScopes(s.Username, s.Source, s.Scopes)
+}
+
+func (q *UserQuotaSyncCmd) Run() error {
+	return syncUserQuotas(q.Username, q.Source, q.Quotas)
 }
 
 func resolveConfigPath(config *string) {
@@ -219,10 +249,10 @@ func runCLI() (keepGoing bool, dbExists bool) {
 		requireExistingConfig(configPath)
 		dbExists = initializeDatabase(configPath, false)
 		return true, dbExists
-	case cmd == "version" || cmd == "setup":
+	case cmd == "version" || cmd == "setup" || strings.HasPrefix(cmd, "b2"):
 		parser.FatalIfErrorf(ctx.Run(&rootCLI))
 		return false, false
-	case cmd == "init" || cmd == "set rule" || cmd == "set" || strings.HasPrefix(cmd, "user set") || strings.HasPrefix(cmd, "user promote"):
+	case cmd == "init" || cmd == "set rule" || cmd == "set" || strings.HasPrefix(cmd, "user set") || strings.HasPrefix(cmd, "user promote") || strings.HasPrefix(cmd, "user scope-sync") || strings.HasPrefix(cmd, "user quota-sync"):
 		requireExistingConfig(configPath)
 		dbExists = initializeDatabase(configPath, true)
 		parser.FatalIfErrorf(ctx.Run(&rootCLI))

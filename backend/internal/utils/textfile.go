@@ -4,8 +4,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"unicode/utf8"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 )
 
 // IsTextFile checks if a file is viewable/editable as text (like with cat or a text editor).
@@ -70,7 +70,7 @@ func IsTextFile(realPath string) (bool, error) {
 
 // readSample returns at most n bytes from the start of the file.
 func readSample(realPath string, n int) ([]byte, error) {
-	f, err := os.Open(realPath)
+	f, err := storage.Open(realPath)
 	if err != nil {
 		return nil, err
 	}

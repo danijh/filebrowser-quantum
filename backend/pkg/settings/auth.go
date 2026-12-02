@@ -183,6 +183,14 @@ type JwtAuthConfig struct {
 	Header     string `json:"header"`    // HTTP header to look for JWT token (e.g. X-JWT-Assertion). Default is "X-JWT-Assertion"
 	Secret     string `json:"secret"`    // secret: Shared secret key/bytes for verifying JWT token signatures (required, eg PUBLIC KEY, RSA PUBLIC KEY, EC PUBLIC KEY, or CERTIFICATE)
 	Algorithm  string `json:"algorithm"` // JWT signing algorithm (HS256, HS384, HS512, RS256, ES256). Default is "HS256"
+	// SessionCookieSameSite controls the SameSite attribute of the session
+	// cookie issued after a successful external JWT login. Use "none" when the
+	// UI is embedded in a cross-site iframe; requires HTTPS (Secure cookie).
+	SessionCookieSameSite string `json:"sessionCookieSameSite"` // strict | lax | none. Default "strict"
+	// DisableUserCreation rejects JWT logins for unknown usernames instead of
+	// auto-provisioning an account with default scopes. Use when accounts are
+	// managed by an external system (e.g. billing provisioning).
+	DisableUserCreation bool `json:"disableUserCreation"`
 }
 
 // PasskeyAuthConfig configures WebAuthn / Passkey authentication as a second factor.
@@ -375,6 +383,14 @@ func ValidateJwtAuth() error {
 	applyAuthCommonDefaults(&jwtCfg.AuthCommon)
 	if jwtCfg.UserIdentifier == "" {
 		jwtCfg.UserIdentifier = "sub"
+	}
+	if jwtCfg.SessionCookieSameSite == "" {
+		jwtCfg.SessionCookieSameSite = "strict"
+	}
+	switch jwtCfg.SessionCookieSameSite {
+	case "strict", "lax", "none":
+	default:
+		return fmt.Errorf("unsupported jwt sessionCookieSameSite %q (expected strict, lax, or none)", jwtCfg.SessionCookieSameSite)
 	}
 	// Validate algorithm
 	validAlgos := map[string]bool{

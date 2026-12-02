@@ -6,6 +6,11 @@ vi.mock("@/api", () => ({
     postPublic: vi.fn(),
     signalUploadPause: vi.fn(),
     listDirectoryEntries: vi.fn(),
+    presignUpload: vi.fn(),
+    presignUploadPublic: vi.fn(),
+    uploadComplete: vi.fn(),
+    uploadCompletePublic: vi.fn(),
+    putPresigned: vi.fn(),
   },
 }));
 vi.mock("@/notify", () => ({ notify: { showSuccessToast: vi.fn() } }));
@@ -68,6 +73,7 @@ beforeEach(() => {
   uploadManager.isOverallPaused = false;
   uploadManager.hadActiveUploads = false;
   uploadManager.lastUploadActivityTime = null;
+  uploadManager.presignUnsupported?.clear();
 });
 
 afterEach(() => {
@@ -568,5 +574,88 @@ describe("upload stall timeout setting", () => {
     expect(uploadManager.stallLimitMs(upload)).toBe(uploadManager.SERVER_RESPONSE_TIMEOUT_MS);
     state.user.fileLoading.uploadStallTimeoutSeconds = 1800;
     expect(uploadManager.stallLimitMs(upload)).toBe(1800000);
+  });
+});
+
+describe("presigned upload", () => {
+  function mockPresignSuccess() {
+    resourcesApi.presignUpload.mockResolvedValue({
+      url: "https://s3.example/put",
+      method: "PUT",
+      sessionId: "sess-1",
+    });
+    resourcesApi.putPresigned.mockResolvedValue("");
+    resourcesApi.uploadComplete.mockResolvedValue("");
+  }
+
+  it("uploads via presigned PUT and completes without touching post()", async () => {
+    mockPresignSuccess();
+    const upload = addUpload("pending");
+    uploadManager.start(upload.id);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(resourcesApi.presignUpload).toHaveBeenCalled();
+    expect(resourcesApi.putPresigned).toHaveBeenCalledWith(
+      "https://s3.example/put",
+      upload.file,
+      expect.any(Function),
+      expect.any(Function),
+      ""
+    );
+    expect(resourcesApi.uploadComplete).toHaveBeenCalledWith(
+      "test",
+      "/file",
+      upload.size,
+      "sess-1"
+    );
+    expect(resourcesApi.post).not.toHaveBeenCalled();
+    expect(upload.status).toBe("completed");
+    expect(upload.progress).toBe(100);
+  });
+
+  it("falls back to post() when the backend returns an empty url", async () => {
+    resourcesApi.presignUpload.mockResolvedValue({ url: "", method: "PUT", sessionId: "" });
+    resourcesApi.post.mockResolvedValue("");
+    const upload = addUpload("pending");
+    uploadManager.start(upload.id);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(resourcesApi.putPresigned).not.toHaveBeenCalled();
+    expect(resourcesApi.post).toHaveBeenCalled();
+    expect(upload.status).toBe("completed");
+    // Unsupported is remembered: the next file skips the presign probe.
+    expect(uploadManager.presignUnsupported.has("src:test")).toBe(true);
+  });
+
+  it("falls back to post() when the presigned PUT fails", async () => {
+    resourcesApi.presignUpload.mockResolvedValue({
+      url: "https://s3.example/put",
+      method: "PUT",
+      sessionId: "sess-1",
+    });
+    resourcesApi.putPresigned.mockRejectedValue(new Error("Network error"));
+    resourcesApi.post.mockResolvedValue("");
+    const upload = addUpload("pending");
+    uploadManager.start(upload.id);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(resourcesApi.post).toHaveBeenCalled();
+    expect(upload.status).toBe("completed");
+  });
+
+  it("does not probe presign again after an unsupported response", async () => {
+    resourcesApi.presignUpload.mockResolvedValue({ url: "", method: "PUT", sessionId: "" });
+    resourcesApi.post.mockResolvedValue("");
+    const first = addUpload("pending");
+    uploadManager.start(first.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(first.status).toBe("completed");
+
+    const second = addUpload("pending");
+    uploadManager.start(second.id);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(resourcesApi.presignUpload).toHaveBeenCalledTimes(1);
+    expect(resourcesApi.post).toHaveBeenCalledTimes(2);
   });
 });

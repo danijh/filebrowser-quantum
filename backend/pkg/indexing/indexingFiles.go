@@ -15,6 +15,7 @@ import (
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/dbindex"
 	dbsql "github.com/gtsteffaniak/filebrowser/backend/internal/database/sql"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/errors"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing/iteminfo"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/settings"
@@ -464,6 +465,10 @@ func (idx *Index) filesystemBound(boundIndexPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if storage.IsRemote(abs) {
+		// Remote backends (e.g. S3) have no symlinks; the cleaned path is final.
+		return filepath.Clean(abs), nil
+	}
 	return filepath.EvalSymlinks(abs)
 }
 
@@ -494,9 +499,15 @@ func (idx *Index) ensureResolvedContained(realPath, boundIndexPath string) error
 
 // resolveSymlinksContained resolves symlinks and ensures the target stays within bounds.
 func (idx *Index) resolveSymlinksContained(fsPath, boundIndexPath string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(fsPath)
-	if err != nil {
-		return "", err
+	var resolved string
+	var err error
+	if storage.IsRemote(fsPath) {
+		resolved = filepath.Clean(fsPath)
+	} else {
+		resolved, err = filepath.EvalSymlinks(fsPath)
+		if err != nil {
+			return "", err
+		}
 	}
 	if err := idx.ensureResolvedContained(resolved, boundIndexPath); err != nil {
 		return "", err
@@ -510,7 +521,7 @@ func (idx *Index) resolvePathContext(indexPath string, followSymlinks bool, boun
 	realPath := utils.JoinUnderSourceRoot(idx.Path, indexPath)
 
 	// ONE filesystem stat call
-	fileInfo, err := os.Lstat(realPath)
+	fileInfo, err := storage.Lstat(realPath)
 	if err != nil {
 		return nil, err
 	}
@@ -523,7 +534,7 @@ func (idx *Index) resolvePathContext(indexPath string, followSymlinks bool, boun
 		if err != nil {
 			return nil, err
 		}
-		fileInfo, err = os.Stat(realPath)
+		fileInfo, err = storage.Stat(realPath)
 		if err != nil {
 			return nil, err
 		}
@@ -626,7 +637,7 @@ func (idx *Index) getFileInfoFromContext(ctx *PathContext, isIndexable bool) (*i
 
 // getDirInfoFromContext gets full directory info using PathContext
 func (idx *Index) getDirInfoFromContext(ctx *PathContext, isViewable, isIndexable bool, req FileInfoRequest) (*iteminfo.FileInfo, error) {
-	dir, err := os.Open(ctx.RealPath)
+	dir, err := storage.Open(ctx.RealPath)
 	if err != nil {
 		return nil, err
 	}
@@ -702,7 +713,7 @@ func (idx *Index) indexDirectory(indexPath string, opts Options, scanner *Scanne
 	realPath := utils.JoinUnderSourceRoot(idx.Path, indexPath)
 
 	// Open the directory
-	dir, err := os.Open(realPath)
+	dir, err := storage.Open(realPath)
 	if err != nil {
 		// must have been deleted
 		return 0, false, err
@@ -752,7 +763,7 @@ func (idx *Index) GetFsInfoCore(indexPath string, opts Options) (*iteminfo.FileI
 		}
 	}
 
-	dir, err := os.Open(realPath)
+	dir, err := storage.Open(realPath)
 	if err != nil {
 		return nil, err
 	}
@@ -1016,7 +1027,7 @@ func (idx *Index) processFileItem(file os.FileInfo, indexPath string, opts Optio
 // It returns the display listing plus, for non-recursive viewable listings, a second listing holding
 // only the items indexing would persist (non-hidden, non-skipped) so callers can keep the index in
 // sync without walking the directory again. The second return is nil when it would match the first.
-func (idx *Index) GetDirInfoCore(dirInfo *os.File, stat os.FileInfo, indexPath string, opts Options, scanner *Scanner) (*iteminfo.FileInfo, *iteminfo.FileInfo, error) {
+func (idx *Index) GetDirInfoCore(dirInfo storage.File, stat os.FileInfo, indexPath string, opts Options, scanner *Scanner) (*iteminfo.FileInfo, *iteminfo.FileInfo, error) {
 	if !strings.HasSuffix(indexPath, "/") {
 		indexPath = indexPath + "/"
 	}
@@ -1185,7 +1196,7 @@ func (idx *Index) GetDirInfoCore(dirInfo *os.File, stat os.FileInfo, indexPath s
 }
 
 // GetDirInfo returns directory information with index checks and extended attributes
-func (idx *Index) GetDirInfo(dirInfo *os.File, stat os.FileInfo, indexPath string, opts Options, scanner *Scanner) (*iteminfo.FileInfo, error) {
+func (idx *Index) GetDirInfo(dirInfo storage.File, stat os.FileInfo, indexPath string, opts Options, scanner *Scanner) (*iteminfo.FileInfo, error) {
 	// Ensure filesystem options are set correctly for indexed paths
 	opts.SkipExtendedAttrs = false
 	dirFileInfo, _, err := idx.GetDirInfoCore(dirInfo, stat, indexPath, opts, scanner)
@@ -1358,7 +1369,7 @@ func (idx *Index) resolveForMutation(boundIndexPath, indexPath string, resolveLe
 		} else if !stderrors.Is(rerr, os.ErrNotExist) {
 			return "", rerr
 		}
-		li, lerr := os.Lstat(abs)
+		li, lerr := storage.Lstat(abs)
 		if lerr == nil && li.Mode()&os.ModeSymlink != 0 {
 			return "", fmt.Errorf("%w: dangling symlink leaf", errors.ErrPathEscapesScope)
 		} else if lerr != nil && !stderrors.Is(lerr, os.ErrNotExist) {
@@ -1419,7 +1430,7 @@ func (idx *Index) RefreshDirectory(indexPath string, recursive bool) error {
 	realPath := utils.JoinUnderSourceRoot(idx.Path, indexPath)
 
 	// Check if directory exists
-	dirInfo, err := os.Stat(realPath)
+	dirInfo, err := storage.Stat(realPath)
 	if err != nil {
 		// Directory deleted - clear from cache and update parents
 		idx.folderSizesMu.Lock()

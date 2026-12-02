@@ -1,6 +1,7 @@
 package fileutils
 
 import (
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"os"
 	"path/filepath"
 )
@@ -26,7 +27,7 @@ func CopyHelper(src, dst string) error {
 		return os.ErrInvalid
 	}
 
-	info, err := os.Stat(src)
+	info, err := storage.Stat(src)
 	if err != nil {
 		return err
 	}

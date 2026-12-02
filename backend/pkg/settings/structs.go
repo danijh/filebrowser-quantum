@@ -259,8 +259,23 @@ type SourceConfig struct {
 	DefaultPermissions users.SourceFilePermissions `json:"defaultPermissions,omitempty" yaml:"defaultPermissions,omitempty"`
 	// DefaultPermissionsFromConfig holds permission flags explicitly set under defaultPermissions in config YAML.
 	DefaultPermissionsFromConfig map[string]bool `json:"-"`
+	// S3 holds S3-compatible storage settings. Set when source path uses the s3:// scheme.
+	S3 *S3SourceConfig `json:"s3,omitempty" yaml:"s3,omitempty"`
 	// hidden but used internally - optimized map lookups for conditional rules
 	ResolvedRules ResolvedRulesConfig `json:"-"`
+}
+
+// S3SourceConfig configures an S3-compatible object storage source
+// (AWS S3, MinIO, Cloudflare R2, Wasabi, Backblaze B2, ...).
+type S3SourceConfig struct {
+	Endpoint   string `json:"endpoint" yaml:"endpoint"`     // e.g. "https://s3310xxx.r2.cloudflarestorage.com"; empty = AWS default
+	Region     string `json:"region" yaml:"region"`         // e.g. "us-east-1", "auto" (R2); empty = us-east-1
+	AccessKey  string `json:"accessKey" yaml:"accessKey"`   // supports ${ENV_VAR} expansion
+	SecretKey  string `json:"secretKey" yaml:"secretKey"`   // supports ${ENV_VAR} expansion
+	PathStyle  bool   `json:"pathStyle" yaml:"pathStyle"`   // path-style addressing (required by MinIO)
+	DisableSSL bool   `json:"disableSSL" yaml:"disableSSL"` // use http:// instead of https://
+	// PresignTTLSeconds is the lifetime of presigned download URLs (Fase 3). 0 = backend default (900s).
+	PresignTTLSeconds int `json:"presignTTLSeconds" yaml:"presignTTLSeconds"`
 }
 
 type ConditionalRule struct {

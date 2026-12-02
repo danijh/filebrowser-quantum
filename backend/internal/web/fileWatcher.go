@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/events"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing"
@@ -39,7 +39,7 @@ func readLastNLines(filePath string, n int) (string, error) {
 		return "", fmt.Errorf("number of lines must be positive")
 	}
 
-	file, err := os.Open(filePath)
+	file, err := storage.Open(filePath)
 	if err != nil {
 		return "", err
 	}
@@ -194,7 +194,7 @@ func fileWatchHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 	}
 
 	// Get file/directory info
-	info, err := os.Stat(realPath)
+	info, err := storage.Stat(realPath)
 	if err != nil {
 		return http.StatusNotFound, fmt.Errorf("path not found: %v", err)
 	}
@@ -345,7 +345,7 @@ func fileWatchSSEHandler(w http.ResponseWriter, r *http.Request, d *Context) (in
 	}
 
 	// Get file/directory info
-	info, err := os.Stat(realPath)
+	info, err := storage.Stat(realPath)
 	if err != nil {
 		return http.StatusNotFound, fmt.Errorf("path not found: %v", err)
 	}
@@ -444,7 +444,7 @@ func fileWatchSSEHandler(w http.ResponseWriter, r *http.Request, d *Context) (in
 // sendFileWatchUpdate reads the file/directory and sends an update via the events system
 func sendFileWatchUpdate(username, realPath, path, source string, lines int, mimeType string, isDir bool) {
 	// Re-check path (in case it was deleted or changed)
-	info, err := os.Stat(realPath)
+	info, err := storage.Stat(realPath)
 	if err != nil {
 		// Path no longer exists
 		errorMsg, _ := json.Marshal(map[string]interface{}{"status": "error", "error": "path not found"})

@@ -17,6 +17,7 @@ import (
 	"github.com/gtsteffaniak/go-logger/logger"
 	"golang.org/x/net/webdav"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/activity"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/adapters/fs/fileutils"
 	activitydb "github.com/gtsteffaniak/filebrowser/backend/internal/database/activity"
@@ -166,26 +167,26 @@ func owncloudChunkedMove(w http.ResponseWriter, r *http.Request, wd *webdav.Hand
 	// The assembled file is a random hidden name in the destination directory: it must not be able to
 	// collide with something the user already has (O_EXCL), and staying in that directory is what lets
 	// the library below move it with a plain rename.
-	tmp, err := os.CreateTemp(realDir, "."+path.Base(destPath)+".assembled-*")
+	tmp, err := storage.CreateTemp(realDir, "."+path.Base(destPath)+".assembled-*")
 	if err != nil {
 		return true, http.StatusInternalServerError, err
 	}
 	realAssembled := tmp.Name()
 	if chmodErr := tmp.Chmod(fileutils.EffectiveFilePerm()); chmodErr != nil {
 		tmp.Close()
-		os.Remove(realAssembled)
+		storage.Remove(realAssembled)
 		return true, http.StatusInternalServerError, chmodErr
 	}
 	written, err := writeOwncloudChunks(realDir, chunks, tmp)
 	if err != nil {
-		os.Remove(realAssembled)
+		storage.Remove(realAssembled)
 		return true, http.StatusInternalServerError, err
 	}
 	if total := r.Header.Get("OC-Total-Length"); total != "" {
 		want, convErr := strconv.ParseInt(total, 10, 64)
 		if convErr != nil || want != written {
 			// keep the chunks: the client can retry the move with the missing bytes
-			os.Remove(realAssembled)
+			storage.Remove(realAssembled)
 			return true, http.StatusBadRequest, fmt.Errorf("assembled %d bytes, but OC-Total-Length is %q", written, total)
 		}
 	}
@@ -202,7 +203,7 @@ func owncloudChunkedMove(w http.ResponseWriter, r *http.Request, wd *webdav.Hand
 	wd.ServeHTTP(sw, r)
 	r.URL.Path = original
 	if sw.status >= 300 {
-		os.Remove(realAssembled)
+		storage.Remove(realAssembled)
 		return true, 0, nil
 	}
 	activity.RecordWebDAVUser(r, ffs.user, activitydb.Entry{
@@ -215,7 +216,7 @@ func owncloudChunkedMove(w http.ResponseWriter, r *http.Request, wd *webdav.Hand
 		},
 	})
 	for _, chunk := range chunks {
-		if err := os.Remove(filepath.Join(realDir, chunk.name)); err != nil {
+		if err := storage.Remove(filepath.Join(realDir, chunk.name)); err != nil {
 			logger.Debugf("webdav chunked upload: could not remove chunk %s: %v", chunk.name, err)
 		}
 	}
@@ -229,7 +230,7 @@ func owncloudChunkedMove(w http.ResponseWriter, r *http.Request, wd *webdav.Hand
 // shortcut: two real files `x-chunk-0` and `x-chunk-1` do get concatenated when the last of them is
 // moved to `x`; the protocol has no way to tell that intent apart, so the client's naming wins.
 func collectOwncloudChunks(realDir, baseName string) ([]owncloudChunk, error) {
-	entries, err := os.ReadDir(realDir)
+	entries, err := storage.ReadDir(realDir)
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +259,7 @@ func collectOwncloudChunks(realDir, baseName string) ([]owncloudChunk, error) {
 	return chunks, nil
 }
 
-func writeOwncloudChunks(realDir string, chunks []owncloudChunk, out *os.File) (int64, error) {
+func writeOwncloudChunks(realDir string, chunks []owncloudChunk, out storage.File) (int64, error) {
 	var written int64
 	for _, chunk := range chunks {
 		in, err := openOwncloudChunk(filepath.Join(realDir, chunk.name))
@@ -284,20 +285,20 @@ func writeOwncloudChunks(realDir string, chunks []owncloudChunk, out *os.File) (
 // openOwncloudChunk opens a chunk for reading without ever following a symlink: the entry is
 // Lstat'ed first (a symlink swap between ReadDir and open is caught by the SameFile check),
 // and on platforms that support it the open itself uses O_NOFOLLOW.
-func openOwncloudChunk(name string) (*os.File, error) {
-	lstat, err := os.Lstat(name)
+func openOwncloudChunk(name string) (storage.File, error) {
+	lstat, err := storage.Lstat(name)
 	if err != nil {
 		return nil, err
 	}
 	if !lstat.Mode().IsRegular() {
 		return nil, fmt.Errorf("chunk %s is not a regular file", filepath.Base(name))
 	}
-	in, err := os.OpenFile(name, os.O_RDONLY|owncloudNoFollowFlag, 0)
+	in, err := storage.OpenFile(name, os.O_RDONLY|owncloudNoFollowFlag, 0)
 	if err != nil {
 		return nil, err
 	}
 	stat, err := in.Stat()
-	if err == nil && (!stat.Mode().IsRegular() || !os.SameFile(lstat, stat)) {
+	if err == nil && (!stat.Mode().IsRegular() || !storage.SameFile(lstat, stat)) {
 		err = fmt.Errorf("chunk %s changed while opening", filepath.Base(name))
 	}
 	if err != nil {

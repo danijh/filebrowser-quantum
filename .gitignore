@@ -76,3 +76,7 @@ backend/custom.css
 # Runtime cache directories created by tests/application
 backend/preview/heic/
 backend/preview/thumbnails/
+
+# Local runtime data and tool indexes
+data/
+.codebase-memory/

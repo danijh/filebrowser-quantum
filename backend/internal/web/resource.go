@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/activity"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/adapters/fs/files"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/adapters/fs/fileutils"
@@ -116,7 +117,7 @@ func validateMoveOperation(src, dst string, isSrcDir bool) error {
 	// Check if destination parent directory exists
 	dstParent := filepath.Dir(dst)
 	if dstParent != "." && dstParent != "/" {
-		if _, err := os.Stat(dstParent); os.IsNotExist(err) {
+		if _, err := storage.Stat(dstParent); os.IsNotExist(err) {
 			return fmt.Errorf("destination directory does not exist: '%s'", dstParent)
 		}
 	}
@@ -805,7 +806,7 @@ func ResourcePostHandler(w http.ResponseWriter, r *http.Request, d *Context) (in
 		if permErr != nil {
 			return http.StatusForbidden, permErr
 		}
-		_, statErr := os.Stat(realPath)
+		_, statErr := storage.Stat(realPath)
 		if status, gateErr := resourcePostPermCheck(statErr == nil, r.URL.Query().Get("override") == "true", filePerms); gateErr != nil {
 			return status, gateErr
 		}
@@ -819,7 +820,7 @@ func ResourcePostHandler(w http.ResponseWriter, r *http.Request, d *Context) (in
 	}
 
 	// Check for file/folder conflicts before creation
-	if stat, statErr := os.Stat(realPath); statErr == nil {
+	if stat, statErr := storage.Stat(realPath); statErr == nil {
 		// Path exists, check for type conflicts
 		existingIsDir := stat.IsDir()
 		requestingDir := isDir
@@ -911,7 +912,7 @@ func ResourcePostHandler(w http.ResponseWriter, r *http.Request, d *Context) (in
 		}
 		if offset == 0 {
 			// Check for file/folder conflicts for chunked uploads
-			if stat, statErr := os.Stat(realPath); statErr == nil {
+			if stat, statErr := storage.Stat(realPath); statErr == nil {
 				existingIsDir := stat.IsDir()
 				requestingDir := false // Files are never directories
 
@@ -939,8 +940,8 @@ func ResourcePostHandler(w http.ResponseWriter, r *http.Request, d *Context) (in
 		// Use a temporary file for chunks.
 		tempFilePath := uploadTempPath(realPath, sessionID)
 		// Create or open the temporary file
-		var outFile *os.File
-		outFile, err = os.OpenFile(tempFilePath, os.O_CREATE|os.O_WRONLY, fileutils.PermFile)
+		var outFile storage.File
+		outFile, err = storage.OpenFile(tempFilePath, os.O_CREATE|os.O_WRONLY, fileutils.PermFile)
 		if err != nil {
 			logger.Debugf("could not open temp file: %v", err)
 			return http.StatusInternalServerError, fmt.Errorf("could not open temp file: %v", err)
@@ -1021,7 +1022,7 @@ func ResourcePostHandler(w http.ResponseWriter, r *http.Request, d *Context) (in
 			}
 			if info.Size() != totalSize {
 				logger.Debugf("assembled file size mismatch: got %d want %d", info.Size(), totalSize)
-				_ = os.Remove(tempFilePath)
+				_ = storage.Remove(tempFilePath)
 				return http.StatusBadRequest, fmt.Errorf("upload incomplete: expected %d bytes, received %d", totalSize, info.Size())
 			}
 			// close file before moving
@@ -1098,7 +1099,7 @@ func ResourcePostHandler(w http.ResponseWriter, r *http.Request, d *Context) (in
 
 	// Write to a temp file, verify size, then move into place so truncated
 	// uploads never leave a corrupt destination file.
-	if err = os.MkdirAll(filepath.Dir(realPath), fileutils.EffectiveDirPerm()); err != nil {
+	if err = storage.MkdirAll(filepath.Dir(realPath), fileutils.EffectiveDirPerm()); err != nil {
 		logger.Debugf("could not create parent directory: %v", err)
 		return http.StatusInternalServerError, fmt.Errorf("could not create parent directory: %v", err)
 	}
@@ -1136,7 +1137,7 @@ func ResourcePostHandler(w http.ResponseWriter, r *http.Request, d *Context) (in
 	quotaReserved = true
 
 	tempFilePath := uploadTempPath(realPath, sessionID)
-	outFile, err := os.OpenFile(tempFilePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fileutils.PermFile)
+	outFile, err := storage.OpenFile(tempFilePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fileutils.PermFile)
 	if err != nil {
 		logger.Debugf("could not open temp file: %v", err)
 		return http.StatusInternalServerError, fmt.Errorf("could not open temp file: %v", err)
@@ -1145,25 +1146,25 @@ func ResourcePostHandler(w http.ResponseWriter, r *http.Request, d *Context) (in
 	written, copyErr := io.Copy(outFile, r.Body)
 	closeErr := outFile.Close()
 	if copyErr != nil {
-		_ = os.Remove(tempFilePath)
+		_ = storage.Remove(tempFilePath)
 		logger.Debugf("error writing file: %v", copyErr)
 		return ErrToStatus(copyErr), copyErr
 	}
 	if closeErr != nil {
-		_ = os.Remove(tempFilePath)
+		_ = storage.Remove(tempFilePath)
 		logger.Debugf("error closing temp file: %v", closeErr)
 		return http.StatusInternalServerError, closeErr
 	}
 
 	if err = validateReceivedBytes(written, totalSize, hasTotalSize, r.ContentLength); err != nil {
-		_ = os.Remove(tempFilePath)
+		_ = storage.Remove(tempFilePath)
 		logger.Debugf("%v", err)
 		return http.StatusBadRequest, err
 	}
 
 	err = files.MoveResource(false, source, source, tempFilePath, realPath)
 	if err != nil {
-		_ = os.Remove(tempFilePath)
+		_ = storage.Remove(tempFilePath)
 		logger.Debugf("error writing file: %v", err)
 		return ErrToStatus(err), err
 	}
@@ -1277,7 +1278,7 @@ func resourcePutHandler(w http.ResponseWriter, r *http.Request, d *Context) (int
 	}
 
 	// check if destination is a directory
-	stat, err := os.Stat(filepath.Join(idx.Path + fullIndexPath))
+	stat, err := storage.Stat(filepath.Join(idx.Path + fullIndexPath))
 	if err == nil && stat.IsDir() {
 		return http.StatusMethodNotAllowed, errPutPathIsDirectory
 	}
@@ -1802,7 +1803,7 @@ func addVersionSuffix(source string) string {
 	ext := filepath.Ext(name)
 	base := strings.TrimSuffix(name, ext)
 	for {
-		if _, err := os.Stat(source); err != nil {
+		if _, err := storage.Stat(source); err != nil {
 			break
 		}
 		renamed := fmt.Sprintf("%s(%d)%s", base, counter, ext)

@@ -441,13 +441,23 @@ func setupSources(generate bool) {
 			if source.Config.Disabled {
 				continue
 			}
-			realPath, err := AbsPath(source.Path)
-			if err != nil {
-				logger.Fatalf("error getting real path for source %v: %v", source.Path, err)
-			}
-			exists := utils.CheckPathExists(realPath)
-			if !exists {
-				logger.Warningf("source path %v is currently not available", realPath)
+			isS3 := IsS3SourcePath(source.Path)
+			var realPath string
+			var err error
+			if isS3 {
+				realPath, err = S3VirtualPath(source.Path)
+				if err != nil {
+					logger.Fatalf("error parsing s3 source %v: %v", source.Path, err)
+				}
+			} else {
+				realPath, err = AbsPath(source.Path)
+				if err != nil {
+					logger.Fatalf("error getting real path for source %v: %v", source.Path, err)
+				}
+				exists := utils.CheckPathExists(realPath)
+				if !exists {
+					logger.Warningf("source path %v is currently not available", realPath)
+				}
 			}
 			name := filepath.Base(realPath)
 			if name == "\\" {

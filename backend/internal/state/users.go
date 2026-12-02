@@ -3,6 +3,7 @@ package state
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -202,7 +203,7 @@ func UserForShareOwner(link share.Share) (users.User, error) {
 // may apply default-enabled sources. In-memory/cache users always keep FrontendScopes nil; GET handlers use
 // PrepForFrontend to repopulate FrontendScopes from BackendScopes for responses.
 func CreateUser(user *users.User, plaintextPassword string) error {
-	return createUser(user, plaintextPassword, false)
+	return createUser(user, plaintextPassword, "", false)
 }
 
 // CreateUserKeepingProfile is CreateUser for callers whose user was seeded with
@@ -210,10 +211,17 @@ func CreateUser(user *users.User, plaintextPassword string) error {
 // defaults overlaid with the request, so they are not replaced by userDefaults again.
 // Enforced defaults still win.
 func CreateUserKeepingProfile(user *users.User, plaintextPassword string) error {
-	return createUser(user, plaintextPassword, true)
+	return createUser(user, plaintextPassword, "", true)
 }
 
-func createUser(user *users.User, plaintextPassword string, keepProfile bool) error {
+// CreateUserWithPasswordHash is CreateUser for callers that already hold a bcrypt
+// password hash (e.g. synced from an external user database). The hash is stored
+// as-is after format validation; the plaintext password policy does not apply.
+func CreateUserWithPasswordHash(user *users.User, passwordHash string) error {
+	return createUser(user, "", passwordHash, false)
+}
+
+func createUser(user *users.User, plaintextPassword, passwordHash string, keepProfile bool) error {
 	if err := users.ValidateUsername(user.Username); err != nil {
 		return err
 	}
@@ -223,7 +231,12 @@ func createUser(user *users.User, plaintextPassword string, keepProfile bool) er
 		return err
 	}
 	// Hash password if provided
-	if plaintextPassword != "" {
+	if passwordHash != "" {
+		if err := validateBcryptPasswordHash(passwordHash); err != nil {
+			return err
+		}
+		user.Password = passwordHash
+	} else if plaintextPassword != "" {
 		if err := settings.ValidatePasswordPolicy(plaintextPassword); err != nil {
 			return err
 		}
@@ -358,10 +371,43 @@ func FieldListIncludes(fields []string, name string) bool {
 	return false
 }
 
+// validateBcryptPasswordHash accepts standard 60-char bcrypt hashes ($2a$/$2b$/$2x$/$2y$).
+// Go's bcrypt verifier ignores the minor version byte when comparing, so hashes
+// produced by other bcrypt implementations (e.g. PHP password_hash $2y$) work as-is.
+func validateBcryptPasswordHash(hash string) error {
+	if len(hash) != 60 || hash[0] != '$' || hash[1] != '2' || hash[3] != '$' || hash[6] != '$' {
+		return fmt.Errorf("invalid bcrypt password hash")
+	}
+	switch hash[2] {
+	case 'a', 'b', 'x', 'y':
+	default:
+		return fmt.Errorf("unsupported bcrypt hash version %q", string(hash[2]))
+	}
+	if cost, err := strconv.Atoi(hash[4:6]); err != nil || cost < 4 || cost > 31 {
+		return fmt.Errorf("invalid bcrypt cost in password hash")
+	}
+	for _, c := range hash[7:] {
+		if !strings.ContainsRune("./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", c) {
+			return fmt.Errorf("invalid bcrypt password hash")
+		}
+	}
+	return nil
+}
+
 // UpdateUser patches an existing user with write-through to SQL.
 // fields must list JSON tag names (e.g. "showFirstLogin", "scopes", "permissions").
 // If plaintextPassword is provided (non-empty), it will be hashed when "password" is in fields.
 func UpdateUser(user *users.User, plaintextPassword string, fields ...string) error {
+	return updateUser(user, plaintextPassword, "", fields...)
+}
+
+// UpdateUserWithPasswordHash is UpdateUser for callers that already hold a bcrypt
+// password hash; the hash is stored as-is when "password" is in fields.
+func UpdateUserWithPasswordHash(user *users.User, passwordHash string, fields ...string) error {
+	return updateUser(user, "", passwordHash, fields...)
+}
+
+func updateUser(user *users.User, plaintextPassword, passwordHash string, fields ...string) error {
 	if err := validatePatchFieldList(fields...); err != nil {
 		return err
 	}
@@ -384,6 +430,13 @@ func UpdateUser(user *users.User, plaintextPassword string, fields ...string) er
 	for _, jsonFieldName := range fields {
 		jsonFieldName = strings.TrimSpace(jsonFieldName)
 		if strings.EqualFold(jsonFieldName, "password") {
+			if passwordHash != "" {
+				if err := validateBcryptPasswordHash(passwordHash); err != nil {
+					return err
+				}
+				existingUser.Password = passwordHash
+				continue
+			}
 			if plaintextPassword == "" {
 				return fmt.Errorf("password field requires a non-empty plaintext password")
 			}

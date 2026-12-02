@@ -227,5 +227,5 @@ func getOrCreateLdapUser(username string, groups []string) (*users.User, error) 
 		}
 	}
 
-	return getOrCreateAuthenticatedUser(username, users.LoginMethodLdap, isAdmin, groups, true)
+	return getOrCreateAuthenticatedUser(username, users.LoginMethodLdap, isAdmin, groups, true, true)
 }

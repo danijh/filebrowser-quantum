@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/adapters/fs/diskcache"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/adapters/fs/fileutils"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/ffmpeg"
@@ -71,15 +72,15 @@ func NewPreviewGenerator(concurrencyLimit int, cacheDir string) *Service {
 		logger.Fatalf("failed to create file cache path, which is now require to run the server: %v", err)
 	}
 	// Create directories recursively using the determined cache directory
-	err = os.MkdirAll(filepath.Join(actualCacheDir, "thumbnails", "docs"), fileutils.PermDir)
+	err = storage.MkdirAll(filepath.Join(actualCacheDir, "thumbnails", "docs"), fileutils.PermDir)
 	if err != nil {
 		logger.Error(err)
 	}
-	err = os.MkdirAll(filepath.Join(actualCacheDir, "thumbnails", "videos"), fileutils.PermDir)
+	err = storage.MkdirAll(filepath.Join(actualCacheDir, "thumbnails", "videos"), fileutils.PermDir)
 	if err != nil {
 		logger.Error(err)
 	}
-	err = os.MkdirAll(filepath.Join(actualCacheDir, "heic"), fileutils.PermDir)
+	err = storage.MkdirAll(filepath.Join(actualCacheDir, "heic"), fileutils.PermDir)
 	if err != nil {
 		logger.Error(err)
 	}
@@ -350,13 +351,13 @@ func (s *Service) generateVideoPreviewBytes(ctx context.Context, file iteminfo.E
 func (s *Service) generateImagePreview(ctx context.Context, file iteminfo.ExtendedFileInfo, previewSize string) ([]byte, error) {
 	const maxSizeForOriginal = 256 * 1024 // 256KB
 	if previewSize != "original" && (file.Size < maxSizeForOriginal || ShouldServeOriginalImage(file.RealPath, previewSize)) {
-		if original, err := os.ReadFile(file.RealPath); err == nil {
+		if original, err := storage.ReadFile(file.RealPath); err == nil {
 			return original, nil
 		}
 	}
 
 	// Stream from file instead of os.ReadFile so we don't load every image fully into memory
-	f, err := os.Open(file.RealPath)
+	f, err := storage.Open(file.RealPath)
 	if err != nil {
 		logger.Errorf("Failed to open image file '%s' (path: %s): %v", file.Name, file.RealPath, err)
 		return nil, fmt.Errorf("failed to open image file: %w", err)
@@ -580,7 +581,7 @@ func ImageFitsPreviewSize(imgWidth, imgHeight int, previewSize string) bool {
 
 // ReadImageFileDimensions reads image width and height without decoding the full image.
 func ReadImageFileDimensions(path string) (int, int, error) {
-	f, err := os.Open(path)
+	f, err := storage.Open(path)
 	if err != nil {
 		return 0, 0, err
 	}

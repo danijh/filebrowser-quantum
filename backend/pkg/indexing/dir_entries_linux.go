@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"golang.org/x/sys/unix"
 )
 
@@ -112,12 +113,22 @@ const dirStatMaxWorkers = 16
 // that are hard to produce on a real filesystem.
 var statEntry = statDirEntry
 
-// readDirFileInfos lists dir as FileInfos, statting each name relative to the open directory fd.
+// readDirFileInfos lists dir as FileInfos. Local directories opened on a real
+// file descriptor use the statx/fstatat fast path; remote backends (e.g. S3)
+// fall back to the generic listing.
+func readDirFileInfos(dir storage.File) ([]fs.FileInfo, error) {
+	if f, ok := dir.(*os.File); ok {
+		return readDirFileInfosOS(f)
+	}
+	return readDirFileInfosGeneric(dir)
+}
+
+// readDirFileInfosOS lists dir as FileInfos, statting each name relative to the open directory fd.
 //
 // An entry whose stat fails with a permission or not-exist error is skipped (see skipEntry), so one
 // unreadable junction does not fail the whole folder. Any other error fails the listing. If every name
 // was skipped as not-exist, the listing fails instead of returning an empty success.
-func readDirFileInfos(dir *os.File) ([]os.FileInfo, error) {
+func readDirFileInfosOS(dir *os.File) ([]fs.FileInfo, error) {
 	names, err := dir.Readdirnames(-1)
 	if err != nil {
 		return nil, err

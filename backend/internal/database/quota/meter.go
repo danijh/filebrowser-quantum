@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing"
+	"github.com/gtsteffaniak/filebrowser/backend/pkg/settings"
 )
 
 // MeasurementStatusReady means enforcement uses the configured meter.
@@ -70,6 +71,13 @@ func ValidateConfiguredMeter(sourceName, meter string) error {
 		return nil
 	}
 	if IsIndexMeter(meter) {
+		// CLI processes have no index loaded, so IndexingEnabled always reports
+		// false there. Enforcement happens in the server process where the index
+		// exists (EffectiveMeter falls back to accounted when it does not), so
+		// index meters are allowed from CLI provisioning commands.
+		if settings.Env.IsCLIMode {
+			return nil
+		}
 		if !IndexingEnabled(sourceName) {
 			return fmt.Errorf("index meter not allowed when indexing is disabled on source %q", sourceName)
 		}

@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gtsteffaniak/filebrowser/backend/internal/errors"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/crud"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/errors"
 )
 
 // StorageBackend is the interface to implement for a users storage.

@@ -2,7 +2,7 @@ package fileutils
 
 import (
 	"errors"
-	"os"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"path/filepath"
 )
 
@@ -11,18 +11,18 @@ import (
 // during the copy. Returns an error if any.
 func CopyDir(source, dest string) error {
 	// Get properties of source.
-	srcinfo, err := os.Stat(source)
+	srcinfo, err := storage.Stat(source)
 	if err != nil {
 		return err
 	}
 
 	// Create the destination directory.
-	err = os.MkdirAll(dest, srcinfo.Mode())
+	err = storage.MkdirAll(dest, srcinfo.Mode())
 	if err != nil {
 		return err
 	}
 
-	dir, err := os.Open(source)
+	dir, err := storage.Open(source)
 	if err != nil {
 		return err
 	}
@@ -54,7 +54,7 @@ func CopyDir(source, dest string) error {
 		}
 	}
 	// Preserve directory mod times
-	if err := os.Chtimes(dest, srcinfo.ModTime(), srcinfo.ModTime()); err != nil {
+	if err := storage.Chtimes(dest, srcinfo.ModTime(), srcinfo.ModTime()); err != nil {
 		errs = append(errs, err)
 	}
 

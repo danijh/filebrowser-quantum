@@ -1,8 +1,8 @@
 package quota
 
 import (
-	"os"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	quotadb "github.com/gtsteffaniak/filebrowser/backend/internal/database/quota"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
@@ -95,7 +95,7 @@ func uploadCommitDelta(ctx UploadContext) int64 {
 	if ctx.HasPriorFileSize {
 		oldSize = ctx.PriorFileSize
 	} else if ctx.DestRealPath != "" {
-		if stat, err := os.Stat(ctx.DestRealPath); err == nil && !stat.IsDir() {
+		if stat, err := storage.Stat(ctx.DestRealPath); err == nil && !stat.IsDir() {
 			oldSize = stat.Size()
 		}
 	}

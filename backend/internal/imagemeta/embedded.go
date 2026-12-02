@@ -5,12 +5,12 @@ package imagemeta
 import (
 	"context"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
 	extimagemeta "github.com/evanoberholster/imagemeta"
 	"github.com/evanoberholster/imagemeta/meta/exif"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 )
 
 var rawImageExtensions = map[string]struct{}{
@@ -46,7 +46,7 @@ func ExtractEmbeddedPreview(ctx context.Context, path string) ([]byte, error) {
 		return nil, nil
 	}
 
-	f, err := os.Open(path)
+	f, err := storage.Open(path)
 	if err != nil {
 		return nil, nil
 	}
@@ -73,7 +73,7 @@ func ExtractEmbeddedPreview(ctx context.Context, path string) ([]byte, error) {
 	return data, nil
 }
 
-func extractTIFFEmbeddedPreview(f *os.File) ([]byte, error) {
+func extractTIFFEmbeddedPreview(f storage.File) ([]byte, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func previewCandidates(ex exif.Exif) []previewCandidate {
 	return out
 }
 
-func readLargestJPEGPreview(f *os.File, candidates []previewCandidate) ([]byte, error) {
+func readLargestJPEGPreview(f storage.File, candidates []previewCandidate) ([]byte, error) {
 	var best []byte
 	for _, c := range candidates {
 		if c.length == 0 {
@@ -157,7 +157,7 @@ func readLargestJPEGPreview(f *os.File, candidates []previewCandidate) ([]byte, 
 
 const maxPreviewReadSize = 100 * 1024 * 1024 // embedded previews are never larger
 
-func readFileRange(f *os.File, offset, length uint32) ([]byte, error) {
+func readFileRange(f storage.File, offset, length uint32) ([]byte, error) {
 	if length == 0 {
 		return nil, nil
 	}

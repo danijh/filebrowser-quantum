@@ -5,13 +5,13 @@ package imagemeta
 import (
 	"context"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
 	extimagemeta "github.com/evanoberholster/imagemeta"
 	"github.com/evanoberholster/imagemeta/meta/exif"
 	"github.com/evanoberholster/imagemeta/meta/exif/tag"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 )
 
 // GetOrientation returns the display orientation string for a file (e.g. "Rotate 90 CW",
@@ -21,7 +21,7 @@ func GetOrientation(ctx context.Context, path string) string {
 		return ""
 	}
 
-	f, err := os.Open(path)
+	f, err := storage.Open(path)
 	if err != nil {
 		return ""
 	}

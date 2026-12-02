@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
@@ -32,7 +33,7 @@ func (p *extractAccessPolicy) allowWriteSymlinkEntry(archiveEntryName, destPath 
 	if err := p.allowWriteIncludingParents(archiveEntryName, parent); err != nil {
 		return err
 	}
-	destResolved, err := filepath.EvalSymlinks(p.destRealRoot)
+	destResolved, err := storage.EvalSymlinks(p.destRealRoot)
 	if err != nil {
 		logger.Debugf("unarchive: eval destination symlinks: %v", err)
 		return errEntryPathInvalid
@@ -58,7 +59,7 @@ func (p *extractAccessPolicy) allowWriteSymlinkEntry(archiveEntryName, destPath 
 		logger.Debugf("unarchive: symlink entry %q denied at index path %s for user %s", archiveEntryName, indexPath, p.username)
 		return newExtractAccessDenied(archiveEntryName)
 	}
-	if _, statErr := os.Lstat(destPath); os.IsNotExist(statErr) {
+	if _, statErr := storage.Lstat(destPath); os.IsNotExist(statErr) {
 		if !p.perms.Create {
 			return fmt.Errorf("%w: create permission required", newExtractAccessDenied(archiveEntryName))
 		}
@@ -76,7 +77,7 @@ func resolvedLinkPath(p string) (string, error) {
 	parent := filepath.Dir(p)
 	leaf := filepath.Base(p)
 	for {
-		resolved, err := filepath.EvalSymlinks(parent)
+		resolved, err := storage.EvalSymlinks(parent)
 		if err == nil {
 			return filepath.Join(resolved, leaf), nil
 		}
@@ -101,7 +102,7 @@ func (p *extractAccessPolicy) allowWrite(archiveEntryName, destPath string) erro
 	if err != nil {
 		return err
 	}
-	destResolved, err := filepath.EvalSymlinks(p.destRealRoot)
+	destResolved, err := storage.EvalSymlinks(p.destRealRoot)
 	if err != nil {
 		logger.Debugf("unarchive: eval destination symlinks: %v", err)
 		return errEntryPathInvalid
@@ -117,7 +118,7 @@ func (p *extractAccessPolicy) allowWrite(archiveEntryName, destPath string) erro
 		logger.Debugf("unarchive: entry %q denied at index path %s for user %s", archiveEntryName, indexPath, p.username)
 		return newExtractAccessDenied(archiveEntryName)
 	}
-	if _, statErr := os.Stat(destPath); os.IsNotExist(statErr) {
+	if _, statErr := storage.Stat(destPath); os.IsNotExist(statErr) {
 		if !p.perms.Create {
 			return fmt.Errorf("%w: create permission required", newExtractAccessDenied(archiveEntryName))
 		}
@@ -145,7 +146,7 @@ func (p *extractAccessPolicy) allowWriteIncludingParents(archiveEntryName, destP
 		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			break
 		}
-		if _, statErr := os.Stat(cleanDir); os.IsNotExist(statErr) {
+		if _, statErr := storage.Stat(cleanDir); os.IsNotExist(statErr) {
 			missingParents = append(missingParents, cleanDir)
 		}
 	}

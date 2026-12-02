@@ -39,7 +39,7 @@ func TestSetUserConvertsOIDCToPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := setUser("graham", "newpassword", false); err != nil {
+	if err := setUser("graham", "newpassword", "", false); err != nil {
 		t.Fatalf("setUser: %v", err)
 	}
 

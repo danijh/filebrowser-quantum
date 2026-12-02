@@ -366,5 +366,7 @@ func resolveDownloadInlineDisposition(fileName string, inlineRequested bool) (bo
 }
 
 func downloadResponseRecordsActivity(status int, err error) bool {
-	return err == nil && status >= http.StatusOK && status < http.StatusMultipleChoices
+	// 302 counts: presigned S3 downloads redirect to the object store but are
+	// still real downloads for activity/share-limit purposes.
+	return err == nil && (status == http.StatusFound || (status >= http.StatusOK && status < http.StatusMultipleChoices))
 }

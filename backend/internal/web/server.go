@@ -16,6 +16,7 @@ import (
 	_ "net/http/pprof"
 
 	"github.com/coreos/go-systemd/v22/activation"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/adapters/fs/files"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/adapters/fs/fileutils"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/auth"
@@ -103,7 +104,7 @@ func StartHttp(ctx context.Context, deps Deps, shutdownComplete chan struct{}) {
 		var err error
 
 		if settings.Config.Http.Socket != "" {
-			if err = os.Remove(settings.Config.Http.Socket); err != nil && !os.IsNotExist(err) {
+			if err = storage.Remove(settings.Config.Http.Socket); err != nil && !os.IsNotExist(err) {
 				logger.Fatalf("Could not remove existing socket: %v", err)
 			}
 			listener, err = settings.ListenUnixFilesystem(settings.Config.Http.Socket)
@@ -191,7 +192,7 @@ func StartHttp(ctx context.Context, deps Deps, shutdownComplete chan struct{}) {
 	}
 
 	if settings.Config.Http.Socket != "" {
-		if err := os.Remove(settings.Config.Http.Socket); err != nil && !os.IsNotExist(err) {
+		if err := storage.Remove(settings.Config.Http.Socket); err != nil && !os.IsNotExist(err) {
 			logger.Debugf("Could not remove unix socket: %v", err)
 		}
 	}

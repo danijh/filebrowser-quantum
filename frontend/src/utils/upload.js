@@ -92,6 +92,10 @@ export function numberedName(name, n) {
   return `${stem}_${String(n).padStart(2, "0")}${ext}`;
 }
 
+// Single presigned PUT is capped by the S3 5 GiB object limit; stay well below
+// it. Larger files keep using the resumable chunked backend upload.
+const PRESIGN_UPLOAD_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+
 class UploadManager {
   constructor() {
     this.queue = reactive([]);
@@ -113,6 +117,9 @@ class UploadManager {
     // flushed to disk), which can take a long time on slow disks. Wait much longer for that answer.
     this.SERVER_RESPONSE_TIMEOUT_MS = 600000; // 10 minutes
     this.quotaBatchAborted = false;
+    // Sources (or shares) where presigned upload was already found unsupported;
+    // keyed so we only probe once per destination backend per session.
+    this.presignUnsupported = new Set();
   }
 
   setOnConflict(handler) {
@@ -542,6 +549,35 @@ class UploadManager {
     const chunkSizeMb = state.user.fileLoading?.uploadChunkSizeMb ?? 5;
     const chunkSize = chunkSizeMb * 1024 * 1024;
 
+    // Try a direct-to-storage presigned PUT first (remote sources like S3).
+    // Falls back to the regular backend upload on any failure.
+    if (this.presignCandidate(upload)) {
+      const presignOutcome = await this.attemptPresignedUpload(upload);
+      if (presignOutcome === "done") {
+        upload.awaitingServer = false;
+        this.recordUploadActivity(upload);
+        this.clearProgressTimeout(upload.id);
+        upload.status = "completed";
+        upload.progress = 100;
+        upload.connectionIssue = false;
+        notifyUploadComplete(upload);
+        this.activeUploads--;
+        upload.xhr = null;
+        upload.xhrPromise = null;
+        void this.processQueue();
+        return;
+      }
+      if (presignOutcome !== "fallback" || upload.status !== "uploading" || !this.findById(upload.id)) {
+        // Paused, cancelled or removed mid-attempt: nothing left to do.
+        this.activeUploads--;
+        upload.xhr = null;
+        upload.xhrPromise = null;
+        void this.processQueue();
+        return;
+      }
+      // "fallback": continue with the regular upload path below.
+    }
+
     // Single-shot upload when chunking is disabled or file is smaller than chunk size.
     if (chunkSize === 0 || upload.size < chunkSize) {
       const progress = (percent) => {
@@ -692,6 +728,97 @@ class UploadManager {
   chunkSizeBytes() {
     const chunkSizeMb = state.user.fileLoading?.uploadChunkSizeMb ?? 5;
     return chunkSizeMb * 1024 * 1024;
+  }
+
+  presignKey(upload) {
+    return getters.isShare()
+      ? `share:${state.shareInfo?.hash}`
+      : `src:${upload.source}`;
+  }
+
+  presignCandidate(upload) {
+    return (
+      upload.size > 0 &&
+      upload.size <= PRESIGN_UPLOAD_MAX_BYTES &&
+      !this.presignUnsupported.has(this.presignKey(upload))
+    );
+  }
+
+  /**
+   * Attempts a direct-to-storage presigned PUT for this upload.
+   * Returns "done" on success, "fallback" when the regular upload path should
+   * run instead, or "aborted" when the upload was paused/cancelled meanwhile.
+   */
+  async attemptPresignedUpload(upload) {
+    const progress = (percent) => this.updateProgress(upload, percent);
+    const onSent = () => this.markSentToServer(upload);
+    const contentType = upload.file?.type || "";
+    try {
+      const presign = getters.isShare()
+        ? await resourcesApi.presignUploadPublic(
+            state.shareInfo?.hash,
+            upload.path,
+            upload.size,
+            upload.overwrite,
+            upload.sessionId,
+            contentType
+          )
+        : await resourcesApi.presignUpload(
+            upload.source,
+            upload.path,
+            upload.size,
+            upload.overwrite,
+            upload.sessionId,
+            contentType
+          );
+
+      if (!presign?.url) {
+        this.presignUnsupported.add(this.presignKey(upload));
+        return "fallback";
+      }
+
+      const putPromise = resourcesApi.putPresigned(
+        presign.url,
+        upload.file,
+        progress,
+        onSent,
+        contentType
+      );
+      upload.xhrPromise = putPromise;
+      upload.xhr = putPromise.xhr;
+      await putPromise;
+
+      upload.awaitingServer = true;
+      const sessionId = presign.sessionId || upload.sessionId;
+      if (getters.isShare()) {
+        await resourcesApi.uploadCompletePublic(
+          state.shareInfo?.hash,
+          upload.path,
+          upload.size,
+          sessionId
+        );
+      } else {
+        await resourcesApi.uploadComplete(
+          upload.source,
+          upload.path,
+          upload.size,
+          sessionId
+        );
+      }
+      return "done";
+    } catch (err) {
+      if (upload.status !== "uploading" || !this.findById(upload.id)) {
+        return "aborted";
+      }
+      // Definitive "not supported" signals: remember and don't probe again.
+      if (err?.status === 404 || err?.status === 405) {
+        this.presignUnsupported.add(this.presignKey(upload));
+      }
+      return "fallback";
+    } finally {
+      // Keep xhr references so pause/abort still work while we await; the
+      // caller clears them when the attempt ends.
+    }
   }
 
   async pauseAll() {

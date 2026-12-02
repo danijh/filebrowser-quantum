@@ -1,0 +1,24 @@
+services:
+  filebrowser:
+    container_name: filebrowser-quantum
+    build:
+      context: .
+      dockerfile: _docker/Dockerfile
+      args:
+        VERSION: "v2.1.6-beta"
+        REVISION: "487e52ab"
+    image: filebrowser-quantum:local
+    restart: unless-stopped
+    ports:
+      - "8030:80"
+    environment:
+      - TZ=Asia/Makassar
+    volumes:
+      - ./data/config:/home/filebrowser/data
+      - ./data/tmp:/home/filebrowser/tmp
+      - ./data/srv:/srv
+      - type: bind
+        source: /media/sda1/juicefs
+        target: /juicefs
+        bind:
+          propagation: rshared

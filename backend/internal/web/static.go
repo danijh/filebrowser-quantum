@@ -8,10 +8,10 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/icons"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/version"
@@ -437,7 +437,7 @@ func staticAssetHandler(w http.ResponseWriter, r *http.Request) {
 	case "favicon.png":
 		if settings.Env.FaviconIsCustom && strings.ToLower(filepath.Ext(settings.Env.FaviconPath)) != ".svg" {
 			iconPath := filepath.Join(settings.PWAIconsCacheDir(), "pwa-icon-512.png")
-			if _, err := os.Stat(iconPath); err == nil {
+			if _, err := storage.Stat(iconPath); err == nil {
 				http.ServeFile(w, r, iconPath)
 				return
 			}
@@ -451,7 +451,7 @@ func staticAssetHandler(w http.ResponseWriter, r *http.Request) {
 		// Files are generated as PWAIconsCacheDir()/basename (URL uses icons/ prefix only for routing)
 		rel := strings.TrimPrefix(path, "icons/")
 		iconPath := filepath.Join(settings.PWAIconsCacheDir(), rel)
-		if _, err := os.Stat(iconPath); err == nil {
+		if _, err := storage.Stat(iconPath); err == nil {
 			http.ServeFile(w, r, iconPath)
 			return
 		}

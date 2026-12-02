@@ -2,12 +2,15 @@ package cmd
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/adapters/fs/files"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
@@ -78,7 +81,7 @@ func setRule(backendSourcePath, indexPath, ruleCategory, value string, allow boo
 	return nil
 }
 
-func setUser(username, password string, asAdmin bool) error {
+func setUser(username, password, passwordHash string, asAdmin bool) error {
 	user, err := state.GetUserByUsername(username)
 	if err != nil {
 		newUser := users.User{
@@ -103,7 +106,11 @@ func setUser(username, password string, asAdmin bool) error {
 		}
 		newUser.Permissions = settings.ConvertPermissionsToUsers(settings.Config.UserDefaults.Account.Permissions)
 		newUser.Permissions.Admin = asAdmin
-		err = state.CreateUser(&newUser, password)
+		if passwordHash != "" {
+			err = state.CreateUserWithPasswordHash(&newUser, passwordHash)
+		} else {
+			err = state.CreateUser(&newUser, password)
+		}
 		if err != nil {
 			return fmt.Errorf("could not create user: %v", err)
 		}
@@ -111,6 +118,7 @@ func setUser(username, password string, asAdmin bool) error {
 			logger.Error(dirErr.Error())
 		}
 		fmt.Printf("successfully created user")
+		state.NotifyExternalChange()
 		return nil
 	}
 	if user.LoginMethod != users.LoginMethodPassword {
@@ -125,11 +133,179 @@ func setUser(username, password string, asAdmin bool) error {
 	if user.Version == 0 {
 		user.Version = users.CurrentUserMigrationVersion
 	}
-	err = state.UpdateUser(&user, password, "password", "totpSecret", "totpNonce", "loginMethod", "permissions", "version")
+	if passwordHash != "" {
+		err = state.UpdateUserWithPasswordHash(&user, passwordHash, "password", "totpSecret", "totpNonce", "loginMethod", "permissions", "version")
+	} else {
+		err = state.UpdateUser(&user, password, "password", "totpSecret", "totpNonce", "loginMethod", "permissions", "version")
+	}
 	if err != nil {
 		return fmt.Errorf("could not update user: %v", err)
 	}
 	fmt.Printf("successfully updated user: %s\n", username)
+	state.NotifyExternalChange()
+	return nil
+}
+
+// scopeSyncEntry is one element of the --scopes JSON accepted by scope-sync.
+type scopeSyncEntry struct {
+	Scope      string                      `json:"scope"`
+	Permissions *users.SourceFilePermissions `json:"permissions,omitempty"`
+	QuotaBytes int64                       `json:"quotaBytes,omitempty"`
+	QuotaMeter string                      `json:"quotaMeter,omitempty"`
+}
+
+// syncUserScopes replaces all BackendScopes of a user that belong to one
+// source (matched by backend path) with the scopes given as JSON. Scopes for
+// other sources are preserved. Used by external provisioning (e.g. billing
+// sync) to grant per-product folders without going through the web API.
+func syncUserScopes(username, sourceKey, scopesJSON string) error {
+	user, err := state.GetUserByUsername(username)
+	if err != nil {
+		return fmt.Errorf("user %s not found", username)
+	}
+
+	sourcePath, err := resolveSourcePath(sourceKey)
+	if err != nil {
+		return err
+	}
+
+	var entries []scopeSyncEntry
+	if err := json.Unmarshal([]byte(scopesJSON), &entries); err != nil {
+		return fmt.Errorf("invalid --scopes JSON: %w", err)
+	}
+
+	fullAccess := users.SourceFilePermissions{View: true, Download: true, Modify: true, Delete: true, Create: true, Configured: true}
+	newScopes := make([]users.BackendScope, 0, len(entries))
+	seen := map[string]bool{}
+	for _, e := range entries {
+		scopePath := path.Clean("/" + strings.TrimPrefix(strings.TrimSpace(e.Scope), "/"))
+		if scopePath == "/" || strings.Contains(scopePath, "..") || seen[scopePath] {
+			continue
+		}
+		seen[scopePath] = true
+		perms := fullAccess
+		if e.Permissions != nil {
+			perms = users.MarkSourceFilePermissionsConfigured(*e.Permissions)
+		}
+		bs := users.BackendScope{Path: sourcePath, Scope: scopePath, Permissions: perms}
+		if e.QuotaBytes > 0 {
+			meter := e.QuotaMeter
+			if meter == "" {
+				meter = "index_size"
+			}
+			bs.Quota = &users.ScopeQuota{ID: uuid.New().String(), LimitBytes: e.QuotaBytes, Meter: meter}
+		}
+		newScopes = append(newScopes, bs)
+	}
+
+	kept := user.BackendScopes[:0]
+	for _, bs := range user.BackendScopes {
+		if bs.Path != sourcePath {
+			kept = append(kept, bs)
+		}
+	}
+	user.BackendScopes = append(kept, newScopes...)
+	users.SyncBackendSourcePermissionsMap(&user)
+
+	if err := state.UpdateUser(&user, "", "backendScopes", "backendSourcePermissions", "version"); err != nil {
+		return fmt.Errorf("could not update user scopes: %v", err)
+	}
+	fmt.Printf("successfully synced %d scope(s) for %s on %s\n", len(newScopes), username, sourcePath)
+	state.NotifyExternalChange()
+	return nil
+}
+
+// quotaSyncEntry is one element of the --quotas JSON accepted by quota-sync.
+type quotaSyncEntry struct {
+	Path       string `json:"path"`
+	LimitBytes int64  `json:"limitBytes"`
+	Meter      string `json:"meter,omitempty"`
+}
+
+// resolveSourcePath maps a source name (e.g. "juicefs") or an already-absolute
+// backend path to the configured backend path.
+func resolveSourcePath(sourceKey string) (string, error) {
+	sourcePath := sourceKey
+	if info, ok := settings.Config.Server.NameToSource[sourceKey]; ok && info != nil {
+		sourcePath = info.Path
+	}
+	if !strings.HasPrefix(sourcePath, "/") {
+		return "", fmt.Errorf("invalid source: %s (expected a configured source name or absolute backend path)", sourceKey)
+	}
+	return sourcePath, nil
+}
+
+// syncUserQuotas replaces all folder quotas bound to a user on one source
+// with the quotas given as JSON. Used by external provisioning to enforce
+// per-product storage caps without going through the admin HTTP API.
+func syncUserQuotas(username, sourceKey, quotasJSON string) error {
+	user, err := state.GetUserByUsername(username)
+	if err != nil {
+		return fmt.Errorf("user %s not found", username)
+	}
+	sourcePath, err := resolveSourcePath(sourceKey)
+	if err != nil {
+		return err
+	}
+
+	var entries []quotaSyncEntry
+	if err := json.Unmarshal([]byte(quotasJSON), &entries); err != nil {
+		return fmt.Errorf("invalid --quotas JSON: %w", err)
+	}
+
+	type desired struct {
+		limitBytes int64
+		meter      string
+	}
+	desiredByPath := make(map[string]desired, len(entries))
+	for _, e := range entries {
+		quotaPath := path.Clean("/" + strings.TrimPrefix(strings.TrimSpace(e.Path), "/"))
+		if quotaPath == "/" || strings.Contains(quotaPath, "..") || e.LimitBytes <= 0 {
+			continue
+		}
+		desiredByPath[quotaPath] = desired{limitBytes: e.LimitBytes, meter: e.Meter}
+	}
+
+	existing := state.ListFolderQuotasForSource(sourcePath)
+	for _, q := range existing {
+		if q.UserID != user.ID {
+			continue
+		}
+		if _, keep := desiredByPath[q.Path]; !keep {
+			if err := state.DeleteFolderQuota(q.ID); err != nil {
+				return fmt.Errorf("could not delete quota %s: %w", q.ID, err)
+			}
+		}
+	}
+
+	applied := 0
+	for quotaPath, d := range desiredByPath {
+		var existingID string
+		for _, q := range existing {
+			if q.UserID == user.ID && q.Path == quotaPath {
+				existingID = q.ID
+				break
+			}
+		}
+		meter := d.meter
+		if meter == "" {
+			// CLI tidak punya index — index_size akan ditolak validasi dan
+			// accounted tetap akurat untuk pemakaian yang ditulis via filebrowser.
+			meter = "accounted"
+		}
+		if existingID != "" {
+			if _, err := state.UpdateFolderQuota(existingID, d.limitBytes, meter, nil); err != nil {
+				return fmt.Errorf("could not update quota %s: %w", existingID, err)
+			}
+		} else {
+			if _, err := state.CreateFolderQuota(sourcePath, quotaPath, user.ID, d.limitBytes, meter); err != nil {
+				return fmt.Errorf("could not create quota for %s: %w", quotaPath, err)
+			}
+		}
+		applied++
+	}
+	fmt.Printf("successfully synced %d folder quota(s) for %s on %s\n", applied, username, sourcePath)
+	state.NotifyExternalChange()
 	return nil
 }
 
@@ -154,6 +330,7 @@ func promoteUser(username string) error {
 		return fmt.Errorf("could not promote user: %v", err)
 	}
 	fmt.Printf("successfully promoted user to admin: %s\n", username)
+	state.NotifyExternalChange()
 	return nil
 }
 

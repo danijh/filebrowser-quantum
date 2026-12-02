@@ -3,12 +3,12 @@ package ffmpeg
 import (
 	"context"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 
 	"github.com/gtsteffaniak/filebrowser/backend/internal/adapters/fs/fileutils"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/imagemeta"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	goffmpeg "github.com/gtsteffaniak/go-ffmpeg"
 )
 
@@ -130,21 +130,25 @@ func (s *Service) convertToJPEG(ctx context.Context, inputPath string, targetWid
 }
 
 func (s *Service) runHEICConversion(ctx context.Context, inputPath string, targetWidth, targetHeight int, quality, orientationFilter string) ([]byte, error) {
+	input, err := ffmpegInputURL(inputPath)
+	if err != nil {
+		return nil, err
+	}
 	outputDir := s.cacheDir
-	if err := os.MkdirAll(outputDir, fileutils.PermDir); err != nil {
+	if err := storage.MkdirAll(outputDir, fileutils.PermDir); err != nil {
 		return nil, fmt.Errorf("failed to create cache directory: %w", err)
 	}
 
-	tmp, err := os.CreateTemp(outputDir, "ffmpeg_convert_*.jpg")
+	tmp, err := storage.CreateTemp(outputDir, "ffmpeg_convert_*.jpg")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create temp file: %w", err)
 	}
 	outputFile := tmp.Name()
 	_ = tmp.Close()
-	defer os.Remove(outputFile)
+	defer storage.Remove(outputFile)
 
 	opts := goffmpeg.ConvertHEICOptions{
-		InputPath:         inputPath,
+		InputPath:         input,
 		OutputPath:        outputFile,
 		Width:             targetWidth,
 		Height:            targetHeight,
@@ -154,7 +158,7 @@ func (s *Service) runHEICConversion(ctx context.Context, inputPath string, targe
 	if err := s.inner.ConvertHEIC(ctx, opts); err != nil {
 		return nil, err
 	}
-	return os.ReadFile(outputFile)
+	return storage.ReadFile(outputFile)
 }
 
 func parseQuality(quality string) int {

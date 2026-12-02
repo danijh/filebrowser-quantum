@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestResolveLocalMediaPath(t *testing.T) {
+func TestResolveMediaInput(t *testing.T) {
 	t.Parallel()
 
 	tmpFile, err := os.CreateTemp(t.TempDir(), "probe-*")
@@ -32,21 +32,21 @@ func TestResolveLocalMediaPath(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, info, err := resolveLocalMediaPath(tt.path)
+			got, err := resolveMediaInput(tt.path)
 			if tt.wantErr {
 				if err == nil {
-					t.Fatalf("resolveLocalMediaPath(%q) error = nil, want error", tt.path)
+					t.Fatalf("resolveMediaInput(%q) error = nil, want error", tt.path)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("resolveLocalMediaPath(%q) error = %v", tt.path, err)
+				t.Fatalf("resolveMediaInput(%q) error = %v", tt.path, err)
 			}
-			if got != filepath.Clean(tt.path) {
-				t.Fatalf("resolveLocalMediaPath(%q) = %q, want %q", tt.path, got, filepath.Clean(tt.path))
+			if got.URL != filepath.Clean(tt.path) {
+				t.Fatalf("resolveMediaInput(%q) URL = %q, want %q", tt.path, got.URL, filepath.Clean(tt.path))
 			}
-			if info == nil || info.IsDir() {
-				t.Fatalf("resolveLocalMediaPath(%q) returned invalid file info", tt.path)
+			if got.Info == nil || got.Info.IsDir() {
+				t.Fatalf("resolveMediaInput(%q) returned invalid file info", tt.path)
 			}
 		})
 	}

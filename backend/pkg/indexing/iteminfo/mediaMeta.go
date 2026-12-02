@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 )
 
 func CouldHaveAlbumArt(extension string) bool {
@@ -18,7 +20,7 @@ func CouldHaveAlbumArt(extension string) bool {
 // It handles ID3v2 tags (MP3) and Vorbis comments (FLAC, OGG) with low-level parsing.
 // Uses a hybrid approach: small initial read for fast exit, then targeted reads based on format.
 func hasAlbumArtLowLevel(filePath string, extension string) (bool, error) {
-	file, err := os.Open(filePath)
+	file, err := storage.Open(filePath)
 	if err != nil {
 		return false, fmt.Errorf("failed to open file: %w", err)
 	}
@@ -82,7 +84,7 @@ func hasAlbumArtLowLevel(filePath string, extension string) (bool, error) {
 
 // hasAlbumArtMP3Optimized checks for APIC/PIC frames with minimal I/O
 // Takes the 10-byte header already read and reads only the necessary tag data
-func hasAlbumArtMP3Optimized(file *os.File, header []byte) (bool, error) {
+func hasAlbumArtMP3Optimized(file storage.File, header []byte) (bool, error) {
 	// Header already checked for "ID3" signature in caller
 
 	// Determine ID3v2 version for proper frame ID detection
@@ -172,7 +174,7 @@ func hasAlbumArtMP3Optimized(file *os.File, header []byte) (bool, error) {
 }
 
 // hasAlbumArtFLACOptimized checks for PICTURE metadata block (type 6) in FLAC files
-func hasAlbumArtFLACOptimized(file *os.File, initialBuffer []byte) (bool, error) {
+func hasAlbumArtFLACOptimized(file storage.File, initialBuffer []byte) (bool, error) {
 	// Read a reasonable amount for FLAC metadata (typically in first 64KB)
 	buffer := make([]byte, 32768) // 32KB - 10 bytes already read
 	n, err := file.Read(buffer)
@@ -215,7 +217,7 @@ func hasAlbumArtFLACOptimized(file *os.File, initialBuffer []byte) (bool, error)
 }
 
 // hasAlbumArtOGGOptimized checks for METADATA_BLOCK_PICTURE in OGG Vorbis comments
-func hasAlbumArtOGGOptimized(file *os.File, initialBuffer []byte) (bool, error) {
+func hasAlbumArtOGGOptimized(file storage.File, initialBuffer []byte) (bool, error) {
 	// Read a reasonable amount for OGG metadata
 	buffer := make([]byte, 32768) // 32KB - 10 bytes already read
 	n, err := file.Read(buffer)
@@ -299,7 +301,7 @@ func HasAlbumArt(filePath string, extension string) bool {
 
 // DetectTypeByHeader detects the MIME type of a file based on its header.
 func DetectTypeByHeader(realPath string) string {
-	file, err := os.Open(realPath)
+	file, err := storage.Open(realPath)
 	if err != nil {
 		return "blob"
 	}

@@ -3,11 +3,13 @@ package fileutils
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"syscall"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/go-logger/logger"
 )
 
@@ -58,7 +60,7 @@ func unixModeToFileMode(u uint32) os.FileMode {
 // removeDestinationSymlinkIfPresent deletes dest when it is a symlink so a copy or
 // cross-device move replaces the link entry instead of writing through it.
 func removeDestinationSymlinkIfPresent(dest string) error {
-	info, err := os.Lstat(dest)
+	info, err := storage.Lstat(dest)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -66,7 +68,7 @@ func removeDestinationSymlinkIfPresent(dest string) error {
 		return err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return os.Remove(dest)
+		return storage.Remove(dest)
 	}
 	return nil
 }
@@ -75,25 +77,25 @@ func removeDestinationSymlinkIfPresent(dest string) error {
 // By default, the rename system call is used. If src and dst are on different volumes,
 // CopyFile is used as a fallback and the source is removed synchronously on success.
 func MoveFile(src, dst string) error {
-	if err := os.Rename(src, dst); err != nil {
-		if !isCrossDeviceRenameError(err) {
+	if err := storage.Rename(src, dst); err != nil {
+		if !isCrossDeviceRenameError(err) && !errors.Is(err, storage.ErrCrossBackend) {
 			return err
 		}
 		if err := CopyFile(src, dst); err != nil {
 			return err
 		}
-		return os.RemoveAll(src)
+		return storage.RemoveAll(src)
 	}
 	return nil
 }
 
 func preserveFileMode(path string, mode os.FileMode) error {
-	return os.Chmod(path, mode.Perm())
+	return storage.Chmod(path, mode.Perm())
 }
 
 // CopyFile copies a file or directory from source to dest and returns an error if any.
 func CopyFile(source, dest string) error {
-	info, err := os.Lstat(source)
+	info, err := storage.Lstat(source)
 	if err != nil {
 		return err
 	}
@@ -107,45 +109,45 @@ func CopyFile(source, dest string) error {
 }
 
 func copySymlink(source, dest string) error {
-	target, err := os.Readlink(source)
+	target, err := storage.Readlink(source)
 	if err != nil {
 		return err
 	}
 	destDir := filepath.Dir(dest)
-	if err = os.MkdirAll(destDir, EffectiveDirPerm()); err != nil {
+	if err = storage.MkdirAll(destDir, EffectiveDirPerm()); err != nil {
 		return err
 	}
 	tmpDir, err := os.MkdirTemp(destDir, ".fb-link-*")
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
+	defer func() { _ = storage.RemoveAll(tmpDir) }()
 
 	tmpPath := filepath.Join(tmpDir, "link")
-	if err := os.Symlink(target, tmpPath); err != nil {
+	if err := storage.Symlink(target, tmpPath); err != nil {
 		return err
 	}
-	return os.Rename(tmpPath, dest)
+	return storage.Rename(tmpPath, dest)
 }
 
 // copySingleFile handles copying a single file.
 func copySingleFile(source, dest string) error {
 	// Get source file info to preserve permissions
-	srcInfo, err := os.Stat(source)
+	srcInfo, err := storage.Stat(source)
 	if err != nil {
 		return err
 	}
 	sourcePerms := srcInfo.Mode().Perm()
 
 	// Open the source file.
-	src, err := os.Open(source)
+	src, err := storage.Open(source)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
 
 	// Create the destination directory if needed.
-	err = os.MkdirAll(filepath.Dir(dest), EffectiveDirPerm())
+	err = storage.MkdirAll(filepath.Dir(dest), EffectiveDirPerm())
 	if err != nil {
 		return err
 	}
@@ -155,7 +157,7 @@ func copySingleFile(source, dest string) error {
 	}
 
 	// Create the destination file with source permissions
-	dst, err := os.OpenFile(dest, os.O_RDWR|os.O_CREATE|os.O_TRUNC, sourcePerms)
+	dst, err := storage.OpenFile(dest, os.O_RDWR|os.O_CREATE|os.O_TRUNC, sourcePerms)
 	if err != nil {
 		return err
 	}
@@ -168,14 +170,14 @@ func copySingleFile(source, dest string) error {
 
 	// Preserve source file permissions
 	// Handle chmod errors gracefully (e.g., in rootless containers where chmod may be restricted)
-	err = os.Chmod(dest, sourcePerms)
+	err = storage.Chmod(dest, sourcePerms)
 	if err != nil {
 		// Log but don't fail - chmod may be restricted in some environments
 		// The file was copied successfully, so we continue
 		logger.Debugf("Could not set file permissions for %s (this may be expected in restricted environments): %v", dest, err)
 	}
 	// Preserve source file mod time
-	if err := os.Chtimes(dest, srcInfo.ModTime(), srcInfo.ModTime()); err != nil {
+	if err := storage.Chtimes(dest, srcInfo.ModTime(), srcInfo.ModTime()); err != nil {
 		logger.Debugf("Could not preserve modification time for %s: %v", dest, err)
 	}
 	return nil
@@ -195,12 +197,12 @@ func copyFileContents(dst io.Writer, src io.Reader) error {
 
 // copyDirectory handles copying directories recursively.
 func copyDirectory(source, dest string) error {
-	srcInfo, err := os.Lstat(source)
+	srcInfo, err := storage.Lstat(source)
 	if err != nil {
 		return err
 	}
 	// Create the destination directory.
-	err = os.MkdirAll(dest, EffectiveDirPerm())
+	err = storage.MkdirAll(dest, EffectiveDirPerm())
 	if err != nil {
 		return err
 	}
@@ -209,7 +211,7 @@ func copyDirectory(source, dest string) error {
 	}
 
 	// Read the contents of the source directory.
-	entries, err := os.ReadDir(source)
+	entries, err := storage.ReadDir(source)
 	if err != nil {
 		return err
 	}
@@ -221,11 +223,11 @@ func copyDirectory(source, dest string) error {
 
 		if entry.Type()&os.ModeSymlink != 0 {
 			linkTarget := ""
-			linkTarget, err = os.Readlink(srcPath)
+			linkTarget, err = storage.Readlink(srcPath)
 			if err != nil {
 				return err
 			}
-			if err = os.Symlink(linkTarget, destPath); err != nil {
+			if err = storage.Symlink(linkTarget, destPath); err != nil {
 				return err
 			}
 			continue
@@ -244,19 +246,19 @@ func copyDirectory(source, dest string) error {
 			}
 		}
 	}
-	return os.Chtimes(dest, srcInfo.ModTime(), srcInfo.ModTime())
+	return storage.Chtimes(dest, srcInfo.ModTime(), srcInfo.ModTime())
 }
 
 // PreserveModTimes copies the mod times from src onto dst, this is used by the webdav COPY handler
 func PreserveModTimes(src, dst string) error {
-	info, err := os.Lstat(src)
+	info, err := storage.Lstat(src)
 	if err != nil {
 		return err
 	}
 	if !info.IsDir() {
-		return os.Chtimes(dst, info.ModTime(), info.ModTime())
+		return storage.Chtimes(dst, info.ModTime(), info.ModTime())
 	}
-	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+	return storage.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			logger.Debugf("Error accessing %s to set mod time: %v", p, err)
 			return nil
@@ -273,7 +275,7 @@ func PreserveModTimes(src, dst string) error {
 			logger.Debugf("Error getting info for %s: %v", p, err)
 			return nil
 		}
-		if err := os.Chtimes(filepath.Join(dst, rel), info.ModTime(), info.ModTime()); err != nil {
+		if err := storage.Chtimes(filepath.Join(dst, rel), info.ModTime(), info.ModTime()); err != nil {
 			logger.Debugf("Could not preserve modification time for %s: %v", filepath.Join(dst, rel), err)
 		}
 		return nil
@@ -326,14 +328,14 @@ func CommonPrefix(sep byte, paths ...string) string {
 }
 
 func ClearCacheDir(cacheDir string) {
-	entries, err := os.ReadDir(cacheDir)
+	entries, err := storage.ReadDir(cacheDir)
 	if err != nil {
 		logger.Errorf("failed clear cache dir: %v", err)
 	}
 
 	for _, entry := range entries {
 		path := filepath.Join(cacheDir, entry.Name())
-		err = os.RemoveAll(path)
+		err = storage.RemoveAll(path)
 		if err != nil {
 			logger.Errorf("failed clear cache dir: %v", err)
 		}
@@ -344,7 +346,7 @@ func ClearCacheDir(cacheDir string) {
 // ClearDirectoryContents removes all files and subdirectories inside dir; dir itself remains.
 // If dir does not exist, returns nil.
 func ClearDirectoryContents(dir string) error {
-	entries, err := os.ReadDir(dir)
+	entries, err := storage.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -353,7 +355,7 @@ func ClearDirectoryContents(dir string) error {
 	}
 	for _, entry := range entries {
 		path := filepath.Join(dir, entry.Name())
-		if err := os.RemoveAll(path); err != nil {
+		if err := storage.RemoveAll(path); err != nil {
 			return err
 		}
 	}

@@ -4,9 +4,9 @@ package imagemeta
 
 import (
 	"encoding/binary"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"io"
 	"math"
-	"os"
 )
 
 const (
@@ -23,7 +23,7 @@ type heicTransform struct {
 // parseHEICTransform reads the irot property associated with the primary image item.
 // Per MIAF, irot takes precedence over informational EXIF Orientation (same as
 // ExifTool QuickTime:Rotation, which the previous exiftool integration used).
-func parseHEICTransform(f *os.File) heicTransform {
+func parseHEICTransform(f storage.File) heicTransform {
 	info, err := f.Stat()
 	if err != nil {
 		return heicTransform{}

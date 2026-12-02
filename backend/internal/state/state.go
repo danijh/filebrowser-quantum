@@ -211,6 +211,10 @@ func initialize(dbPath string) (bool, error) {
 		return existingDb, fmt.Errorf("failed to initialize quotas: %w", err)
 	}
 
+	if !settings.Env.IsCLIMode {
+		go watchExternalChangeSignal()
+	}
+
 	return existingDb, nil
 }
 

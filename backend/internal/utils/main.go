@@ -2,13 +2,15 @@ package utils
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"io/fs"
 	math "math/rand"
-	"os"
 	"reflect"
 	"strings"
 	"time"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/go-logger/logger"
 )
 
@@ -92,7 +94,7 @@ func Clamp[T cmp.Ordered](value, min, max T) T {
 }
 
 func CheckPathExists(realPath string) bool {
-	if _, err := os.Stat(realPath); os.IsNotExist(err) {
+	if _, err := storage.Stat(realPath); errors.Is(err, fs.ErrNotExist) {
 		return false
 	}
 	return true

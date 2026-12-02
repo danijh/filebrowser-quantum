@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 )
 
@@ -106,22 +107,26 @@ func (info *FileInfo) SortItems() {
 }
 
 // PathWithinRoot reports whether path is equal to or under root after resolving symlinks.
+// Remote backends (e.g. S3) have no symlinks, so containment is checked on cleaned paths.
 func PathWithinRoot(root, path string) error {
 	rootAbs, err := filepath.Abs(root)
 	if err != nil {
 		return fmt.Errorf("invalid root path: %w", err)
 	}
-	rootReal, err := filepath.EvalSymlinks(rootAbs)
-	if err != nil {
-		return fmt.Errorf("could not resolve root path: %w", err)
-	}
 	pathAbs, err := filepath.Abs(path)
 	if err != nil {
 		return fmt.Errorf("invalid path: %w", err)
 	}
-	pathReal, err := filepath.EvalSymlinks(pathAbs)
-	if err != nil {
-		return fmt.Errorf("could not resolve path: %w", err)
+	rootReal, pathReal := rootAbs, pathAbs
+	if !storage.IsRemote(pathAbs) {
+		rootReal, err = filepath.EvalSymlinks(rootAbs)
+		if err != nil {
+			return fmt.Errorf("could not resolve root path: %w", err)
+		}
+		pathReal, err = filepath.EvalSymlinks(pathAbs)
+		if err != nil {
+			return fmt.Errorf("could not resolve path: %w", err)
+		}
 	}
 	rel, err := filepath.Rel(rootReal, pathReal)
 	if err != nil {
@@ -136,7 +141,17 @@ func PathWithinRoot(root, path string) error {
 
 // ResolveSymlinks resolves symlinks in the given path and returns
 // Uses Go's filepath.EvalSymlinks which properly detects circular symlinks.
+// Remote backends (e.g. S3) have no symlinks: the cleaned path is returned
+// after a stat that determines whether it is a directory.
 func ResolveSymlinks(path string) (string, bool, error) {
+	if storage.IsRemote(path) {
+		resolvedPath := filepath.Clean(path)
+		info, err := storage.Lstat(resolvedPath)
+		if err != nil {
+			return resolvedPath, false, fmt.Errorf("could not stat resolved path %s: %w", resolvedPath, err)
+		}
+		return resolvedPath, IsDirectory(info), nil
+	}
 	resolvedPath, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return path, false, fmt.Errorf("could not resolve symlinks for %s: %w", path, err)

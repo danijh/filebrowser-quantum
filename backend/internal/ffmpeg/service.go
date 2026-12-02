@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	goffmpeg "github.com/gtsteffaniak/go-ffmpeg"
 	"github.com/gtsteffaniak/go-ffmpeg/capabilities"
 	"github.com/gtsteffaniak/go-ffmpeg/ops"
@@ -46,10 +47,14 @@ func Initialize(ctx context.Context, opts InitOptions) error {
 	}
 
 	cfg := goffmpeg.Config{
-		FFmpegPath:    opts.FFmpegPath,
-		Concurrency:   opts.Concurrency,
-		Logger:        goffmpeg.NopLogger(),
-		SkipHWTests:   opts.SkipHWTests,
+		FFmpegPath:  opts.FFmpegPath,
+		Concurrency: opts.Concurrency,
+		Logger:      goffmpeg.NopLogger(),
+		SkipHWTests: opts.SkipHWTests,
+		// http/https are required so remote storage (S3) objects can be fed to
+		// ffmpeg/ffprobe via presigned URLs. Inputs remain restricted to
+		// server-resolved paths — resolveMediaInput rejects caller-supplied URLs.
+		ProtocolWhitelist: "file,pipe,http,https",
 	}
 	if opts.Concurrency.MaxProbe == 0 && opts.Concurrency.MaxDecode == 0 && opts.Concurrency.MaxEncode == 0 {
 		if opts.MaxConcurrent < 1 {
@@ -115,10 +120,16 @@ func (s *Service) Release() {
 
 // VideoPreview extracts a JPEG preview frame to w.
 // go-ffmpeg Service methods acquire concurrency slots automatically; do not Acquire before calling.
+// Remote storage inputs are resolved to presigned https URLs.
 func (s *Service) VideoPreview(ctx context.Context, w io.Writer, opts ops.PreviewOptions) error {
 	if s == nil || s.inner == nil {
 		return fmt.Errorf("ffmpeg service not available")
 	}
+	input, err := ffmpegInputURL(opts.Input)
+	if err != nil {
+		return err
+	}
+	opts.Input = input
 	return s.inner.CaptureFrame(ctx, w, previewOptionsToFrame(opts))
 }
 
@@ -137,8 +148,12 @@ func previewOptionsToFrame(opts ops.PreviewOptions) ops.FrameOptions {
 	if q == 0 {
 		q = ops.LegacyPreviewDefaultQuality
 	}
+	streamType := probe.StreamFile
+	if strings.Contains(opts.Input, "://") {
+		streamType = probe.StreamHTTP
+	}
 	return ops.FrameOptions{
-		Input:       ops.InputSource{URL: opts.Input, StreamType: probe.StreamFile},
+		Input:       ops.InputSource{URL: opts.Input, StreamType: streamType},
 		At:          at,
 		DurationSec: opts.DurationSec,
 		Width:       opts.Width,
@@ -158,7 +173,7 @@ func (s *Service) ExtractSubtitle(ctx context.Context, videoPath string, streamI
 		return "", fmt.Errorf("ffmpeg service not available")
 	}
 
-	fileInfo, err := os.Stat(videoPath)
+	fileInfo, err := storage.Stat(videoPath)
 	if err != nil {
 		return "", fmt.Errorf("failed to stat file: %w", err)
 	}
@@ -167,7 +182,11 @@ func (s *Service) ExtractSubtitle(ctx context.Context, videoPath string, streamI
 		return content, nil
 	}
 
-	content, err := s.inner.ExtractSubtitle(ctx, videoPath, streamIndex)
+	input, err := ffmpegInputURL(videoPath)
+	if err != nil {
+		return "", err
+	}
+	content, err := s.inner.ExtractSubtitle(ctx, input, streamIndex)
 	if err != nil {
 		return "", err
 	}

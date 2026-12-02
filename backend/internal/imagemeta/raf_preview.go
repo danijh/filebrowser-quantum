@@ -4,8 +4,8 @@ package imagemeta
 
 import (
 	"encoding/binary"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"io"
-	"os"
 )
 
 const (
@@ -18,7 +18,7 @@ const (
 
 // extractRAFEmbeddedPreview reads the camera-embedded JPEG from a Fuji RAF file.
 // Offset and length are stored as big-endian uint32 at 0x54 and 0x58 in the RAF header directory.
-func extractRAFEmbeddedPreview(f *os.File) ([]byte, error) {
+func extractRAFEmbeddedPreview(f storage.File) ([]byte, error) {
 	info, err := f.Stat()
 	if err != nil {
 		return nil, err

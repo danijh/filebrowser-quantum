@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/activity"
 	activitydb "github.com/gtsteffaniak/filebrowser/backend/internal/database/activity"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
@@ -727,7 +727,7 @@ func computeHeaderChecksum(sourcePath, filePath string, size int64, modTime time
 		return cachedChecksum, nil
 	}
 
-	file, err := os.Open(filePath)
+	file, err := storage.Open(filePath)
 	if err != nil {
 		return "", err
 	}
@@ -762,7 +762,7 @@ func computeMiddleChecksum(sourcePath, filePath string, size int64, modTime time
 		return cachedChecksum, nil
 	}
 
-	file, err := os.Open(filePath)
+	file, err := storage.Open(filePath)
 	if err != nil {
 		return "", err
 	}
