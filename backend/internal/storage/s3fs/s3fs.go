@@ -463,7 +463,9 @@ func (sf *s3File) Read(p []byte) (int, error) {
 	if sf.closed {
 		return 0, fs.ErrClosed
 	}
-	return sf.body.Read(p)
+	n, err := sf.body.Read(p)
+	sf.pos += int64(n)
+	return n, err
 }
 
 func (sf *s3File) ReadAt(p []byte, off int64) (int, error) {
