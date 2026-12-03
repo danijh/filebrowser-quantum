@@ -817,6 +817,17 @@ func ValidateConfig(config Settings) error {
 	return nil
 }
 
+// FindQuotaPackage looks up a named quota package (plan slug) in the loaded
+// config. Used by external provisioning to resolve plan slugs to byte limits.
+func FindQuotaPackage(name string) (*QuotaPackage, bool) {
+	for _, pkg := range Config.Server.QuotaPackages {
+		if pkg != nil && pkg.Name == name {
+			return pkg, true
+		}
+	}
+	return nil, false
+}
+
 // validateFilePermission validates that a string is a valid Unix octal file permission (3-4 digits, 0-7)
 func validateFilePermission(fl validator.FieldLevel) bool {
 	value := fl.Field().String()

@@ -45,8 +45,8 @@ type Http struct {
 	UnixSocketTrustedGIDs        []int  `json:"unixSocketTrustedGIDs"`
 	UnixSocketTrustAllLocalPeers bool   `json:"unixSocketTrustAllLocalPeers"` // default false: set true to trust forwarded headers from any local filesystem socket peer when allowlists are empty
 	SocketFileMode               string `json:"socketFileMode"`               // octal mode for filesystem http.socket (default "0660"); ignored for abstract sockets
-	SocketGroup           string `json:"socketGroup"`      // optional group name or numeric gid for the socket file (filesystem sockets only)
-	DisableRateLimit      bool   `json:"disableRateLimit"` // turns off built-in auth route rate limiting and failed-login lockout (default false).
+	SocketGroup                  string `json:"socketGroup"`                  // optional group name or numeric gid for the socket file (filesystem sockets only)
+	DisableRateLimit             bool   `json:"disableRateLimit"`             // turns off built-in auth route rate limiting and failed-login lockout (default false).
 }
 
 type Environment struct {
@@ -72,25 +72,39 @@ type Environment struct {
 }
 
 type Server struct {
-	SearchResultsLimit           int            `json:"searchResultsLimit" yaml:"searchResultsLimit" validate:"gte=1"` // maximum requested search results across all sources (default: 1000); quick search defaults to 100, advanced search to 500; size viewer remains limited to 200
-	MinSearchLength              int            `json:"minSearchLength" yaml:"minSearchLength"`                        // minimum length of search query to begin searching (default: 3)
-	DisableUpdateCheck           bool           `json:"disableUpdateCheck"`                                            // disables backend update check service
-	NumImageProcessors           int            `json:"numImageProcessors"`                                            // number of concurrent image processing jobs used to create previews, default is 4.
-	DisablePreviews              bool           `json:"disablePreviews"`                                               // disable all previews thumbnails, simple icons will be used
-	DisableResize                bool           `json:"disablePreviewResize"`                                          // disable resizing of previews for faster loading over slow connections
-	DisableTypeDetectionByHeader bool           `json:"disableTypeDetectionByHeader"`                                  // disable type detection by header, useful if filesystem is slow.
-	Logging                      []LogConfig    `json:"logging" yaml:"logging"`
-	Sources                      []*Source      `json:"sources" validate:"required,dive"`
-	CacheDir                     string         `json:"cacheDir"`          // path to the cache directory, used for thumbnails and other cached files
-	CacheDirCleanup              bool           `json:"cacheDirCleanup"`   // whether to automatically cleanup the cache directory. Note: docker must also mount a persistent volume to persist the cache (default: false)
-	CacheDirMaxSizeMB            int64          `json:"cacheDirMaxSizeMB"` // maximum size in MB of the preview cache (cacheDir/diskcache). Past it, the least recently used files are deleted. 0 means no limit (default: 0)
-	MaxArchiveSizeGB             int64          `json:"maxArchiveSize"`    // maximum archive/unarchive size in GB. 0 means no limit. (default: 20)
-	Filesystem                   Filesystem     `json:"filesystem"`        // filesystem settings
-	IndexSqlConfig               IndexSqlConfig `json:"indexSqlConfig"`    // Index database SQL configuration
+	SearchResultsLimit           int         `json:"searchResultsLimit" yaml:"searchResultsLimit" validate:"gte=1"` // maximum requested search results across all sources (default: 1000); quick search defaults to 100, advanced search to 500; size viewer remains limited to 200
+	MinSearchLength              int         `json:"minSearchLength" yaml:"minSearchLength"`                        // minimum length of search query to begin searching (default: 3)
+	DisableUpdateCheck           bool        `json:"disableUpdateCheck"`                                            // disables backend update check service
+	NumImageProcessors           int         `json:"numImageProcessors"`                                            // number of concurrent image processing jobs used to create previews, default is 4.
+	DisablePreviews              bool        `json:"disablePreviews"`                                               // disable all previews thumbnails, simple icons will be used
+	DisableResize                bool        `json:"disablePreviewResize"`                                          // disable resizing of previews for faster loading over slow connections
+	DisableTypeDetectionByHeader bool        `json:"disableTypeDetectionByHeader"`                                  // disable type detection by header, useful if filesystem is slow.
+	Logging                      []LogConfig `json:"logging" yaml:"logging"`
+	Sources                      []*Source   `json:"sources" validate:"required,dive"`
+	// QuotaPackages maps external product/plan slugs (e.g. the FOSSBilling
+	// product config.storage value) to storage quotas. External provisioning
+	// applies them via `user scope-sync --quota-package` / `b2 provision
+	// --quota-package` so upgrades/downgrades only need the slug.
+	QuotaPackages     []*QuotaPackage `json:"quotaPackages" yaml:"quotaPackages"`
+	CacheDir          string          `json:"cacheDir"`          // path to the cache directory, used for thumbnails and other cached files
+	CacheDirCleanup   bool            `json:"cacheDirCleanup"`   // whether to automatically cleanup the cache directory. Note: docker must also mount a persistent volume to persist the cache (default: false)
+	CacheDirMaxSizeMB int64           `json:"cacheDirMaxSizeMB"` // maximum size in MB of the preview cache (cacheDir/diskcache). Past it, the least recently used files are deleted. 0 means no limit (default: 0)
+	MaxArchiveSizeGB  int64           `json:"maxArchiveSize"`    // maximum archive/unarchive size in GB. 0 means no limit. (default: 20)
+	Filesystem        Filesystem      `json:"filesystem"`        // filesystem settings
+	IndexSqlConfig    IndexSqlConfig  `json:"indexSqlConfig"`    // Index database SQL configuration
 	// not exposed to config
 	SourceMap    map[string]*Source `json:"-" validate:"omitempty"` // uses realpath as key
 	NameToSource map[string]*Source `json:"-" validate:"omitempty"` // uses name as key
 	DatabaseV2   Database           `json:"database"`               // SQLite database configuration
+}
+
+// QuotaPackage is a named storage plan referenced by external provisioning.
+// Name should match the slug stored in the billing system (e.g. FOSSBilling
+// product config.storage).
+type QuotaPackage struct {
+	Name       string `json:"name" yaml:"name" validate:"required"`         // plan slug, e.g. "b2-50gb"
+	LimitBytes int64  `json:"limitBytes" yaml:"limitBytes" validate:"gt=0"` // storage cap in bytes
+	Meter      string `json:"meter" yaml:"meter"`                           // index_size (default) | accounted
 }
 
 type ActivityConfig struct {

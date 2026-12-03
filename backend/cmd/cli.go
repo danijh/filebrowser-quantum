@@ -154,11 +154,30 @@ type scopeSyncEntry struct {
 	QuotaMeter  string                       `json:"quotaMeter,omitempty"`
 }
 
+// resolveScopeQuota returns the effective quota limit/meter for a scope entry:
+// explicit --quota-bytes/--quota-meter win; otherwise the named quota package
+// (server.quotaPackages in config.yaml, slugged like the billing product's
+// config.storage) supplies the values. Returns (0, "", nil) when neither is set.
+func resolveScopeQuota(quotaPackage string, quotaBytes int64, quotaMeter string) (int64, string, error) {
+	if quotaBytes > 0 {
+		return quotaBytes, quotaMeter, nil
+	}
+	if quotaPackage == "" {
+		return 0, "", nil
+	}
+	pkg, ok := settings.FindQuotaPackage(quotaPackage)
+	if !ok {
+		return 0, "", fmt.Errorf("quota package %q not found in server.quotaPackages", quotaPackage)
+	}
+	return pkg.LimitBytes, pkg.Meter, nil
+}
+
 // syncUserScopes replaces all BackendScopes of a user that belong to one
 // source (matched by backend path) with the scopes given as JSON. Scopes for
 // other sources are preserved. Used by external provisioning (e.g. billing
 // sync) to grant per-product folders without going through the web API.
-func syncUserScopes(username, sourceKey, scopesJSON string) error {
+// Entries without quotaBytes inherit the quota package named by quotaPackage.
+func syncUserScopes(username, sourceKey, scopesJSON, quotaPackage string) error {
 	user, err := state.GetUserByUsername(username)
 	if err != nil {
 		return fmt.Errorf("user %s not found", username)
@@ -172,6 +191,10 @@ func syncUserScopes(username, sourceKey, scopesJSON string) error {
 	var entries []scopeSyncEntry
 	if err := json.Unmarshal([]byte(scopesJSON), &entries); err != nil {
 		return fmt.Errorf("invalid --scopes JSON: %w", err)
+	}
+	pkgBytes, pkgMeter, err := resolveScopeQuota(quotaPackage, 0, "")
+	if err != nil {
+		return err
 	}
 
 	fullAccess := users.SourceFilePermissions{View: true, Download: true, Modify: true, Delete: true, Create: true, Configured: true}
@@ -192,12 +215,16 @@ func syncUserScopes(username, sourceKey, scopesJSON string) error {
 			perms = users.MarkSourceFilePermissionsConfigured(*e.Permissions)
 		}
 		bs := users.BackendScope{Path: sourcePath, Scope: scopePath, Permissions: perms}
-		if e.QuotaBytes > 0 {
-			meter := e.QuotaMeter
+		quotaBytes, quotaMeter := e.QuotaBytes, e.QuotaMeter
+		if quotaBytes <= 0 {
+			quotaBytes, quotaMeter = pkgBytes, pkgMeter
+		}
+		if quotaBytes > 0 {
+			meter := quotaMeter
 			if meter == "" {
 				meter = "index_size"
 			}
-			bs.Quota = &users.ScopeQuota{ID: uuid.New().String(), LimitBytes: e.QuotaBytes, Meter: meter}
+			bs.Quota = &users.ScopeQuota{ID: uuid.New().String(), LimitBytes: quotaBytes, Meter: meter}
 		}
 		newScopes = append(newScopes, bs)
 	}

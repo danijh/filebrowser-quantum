@@ -134,10 +134,11 @@ type B2ProvisionCmd struct {
 	SourceName   string `name:"source-name" help:"Display name for the source in config (default client id)"`
 	NoSnippet    bool   `name:"no-snippet" help:"Do not print the config.yaml snippet"`
 
-	User       string `name:"user" help:"FileBrowser username to grant a scope on the new source (requires config.yaml + database)"`
-	Scope      string `name:"scope" help:"Scope path within the source for --user (default / = whole source)"`
-	QuotaBytes int64  `name:"quota-bytes" help:"Scope storage limit in bytes for --user (e.g. 53687091200 = 50 GiB)"`
-	QuotaMeter string `name:"quota-meter" help:"Quota meter for --user: index_size (default) or accounted"`
+	User         string `name:"user" help:"FileBrowser username to grant a scope on the new source (requires config.yaml + database)"`
+	Scope        string `name:"scope" help:"Scope path within the source for --user (default / = whole source)"`
+	QuotaBytes   int64  `name:"quota-bytes" help:"Scope storage limit in bytes for --user (e.g. 53687091200 = 50 GiB)"`
+	QuotaMeter   string `name:"quota-meter" help:"Quota meter for --user: index_size (default) or accounted"`
+	QuotaPackage string `name:"quota-package" help:"Named plan from server.quotaPackages; used when --quota-bytes is not set"`
 }
 
 // defaultClientCapabilities are the minimum caps a per-client data key needs for
@@ -219,21 +220,33 @@ func (p *B2ProvisionCmd) Run() error {
 	}
 
 	if p.User != "" {
-		if err := p.applyUserScope(sourceName); err != nil {
+		quotaBytes, quotaMeter, err := resolveScopeQuota(p.QuotaPackage, p.QuotaBytes, p.QuotaMeter)
+		if err != nil {
+			return err
+		}
+		if err := p.applyUserScope(sourceName, quotaBytes, quotaMeter); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: could not apply scope/quota for user %q: %v\n", p.User, err)
-			fmt.Fprintf(os.Stderr, "after adding the source above and restarting, run:\n  filebrowser user scope-sync %s --source %s --scopes '%s'\n",
-				p.User, sourceName, provisionScopeJSON(p.Scope, p.QuotaBytes, p.QuotaMeter))
+			fmt.Fprintf(os.Stderr, "after adding the source above and restarting, run:\n  filebrowser user scope-sync %s --source %s --scopes '%s'%s\n",
+				p.User, sourceName, provisionScopeJSON(p.Scope, quotaBytes, quotaMeter), quotaPackageFlag(p.QuotaPackage))
 		}
 	}
 	return nil
 }
 
+// quotaPackageFlag renders the --quota-package suffix for printed commands.
+func quotaPackageFlag(name string) string {
+	if name == "" {
+		return ""
+	}
+	return " --quota-package " + name
+}
+
 // applyUserScope grants the filebrowser user a scope (and optional storage
 // quota) on the newly provisioned source. Requires the database to be
 // initialized — runCLI routes 'b2 provision --user ...' through init.
-func (p *B2ProvisionCmd) applyUserScope(sourceName string) error {
-	scopesJSON := provisionScopeJSON(p.Scope, p.QuotaBytes, p.QuotaMeter)
-	return syncUserScopes(p.User, sourceName, scopesJSON)
+func (p *B2ProvisionCmd) applyUserScope(sourceName string, quotaBytes int64, quotaMeter string) error {
+	scopesJSON := provisionScopeJSON(p.Scope, quotaBytes, quotaMeter)
+	return syncUserScopes(p.User, sourceName, scopesJSON, p.QuotaPackage)
 }
 
 // provisionScopeJSON builds the --scopes payload for user scope-sync.
