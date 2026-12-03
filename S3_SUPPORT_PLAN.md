@@ -103,16 +103,22 @@ Tujuan: menambahkan sumber storage S3-compatible (AWS S3, MinIO, Cloudflare R2, 
 - [x] 4.2 Preview/ffmpeg: `internal/ffmpeg/remote.go` — `resolveMediaInput` me-resolve path remote ke presigned https URL (`StreamHTTP`); diterapkan di `ProbeFile`, `GetMediaDuration`, `DetectEmbeddedSubtitles`, `ExtractSubtitle`, `VideoPreview`, `ConvertHEICToJPEG`/`ConvertImageToJPEG`. `ProtocolWhitelist` ffmpeg diperluas `file,pipe,http,https` (input tetap tervalidasi — URL caller ditolak). imagemeta/exif sudah via `storage` ReaderAt.
 - [x] 4.3 Archive create/extract & duplicates: sudah lewat `storage.*` (WalkDir/Open/OpenFile) — zip/tar stream object S3 lewat backend; extract menulis via staged temp + multipart.
 - [x] 4.4 Share: download share → presigned redirect (counted); upload share → staged temp + multipart. **WebDAV: di-scope out** — `webdav.Dir` (x/net) hanya OS filesystem; handler return 501 untuk scope remote.
-- [ ] 4.5 Frontend: verifikasi UI (progress upload jalur presigned menyusul 3.2).
+- [x] 4.5 Frontend: terverifikasi E2E — presigned PUT direct ke B2 200 OK; fallback chunked otomatis; progress bar upload normal.
 - [ ] Catatan semantik S3: empty dir tidak persist (Mkdir no-op); chmod/chtimes/symlink tidak didukung; rename = copy+delete (non-atomik).
 
-### Fase 5 — Hardening & rilis
+### Fase 5 — Hardening & rilis — SELESAI (2026-12-03)
 
-- [ ] 5.1 Konfigurasi global toggle (misal `s3.enabled`) + dokumentasi.
-- [ ] 5.2 Observability: metrik (list/get/put latency, error rate), structured logging.
-- [ ] 5.3 Security review: credential handling (jangan log secret), presigned URL TTL, path traversal guard untuk object key.
-- [ ] 5.4 Migrasi data: tidak ada (source baru), tapi pastikan `migrate` command tidak rusak.
-- [ ] 5.5 Update README, CHANGELOG, swagger docs.
+- [x] 5.1 Global toggle: tidak diperlukan — konfigurasi per-source (`path: s3://...`) sudah menjadi toggle implisit; source hanya aktif bila dikonfigurasi. Didokumentasikan di README.
+- [x] 5.2 Observability: codebase tidak punya infra metrik (tanpa prometheus); audit trail sudah via access log + activity records + `go-logger` (debug/info/warning). Metrik latency/error rate S3 = deferred (butuh infra metrik baru).
+- [x] 5.3 Security review: `s3fs.key()` selalu prepend prefix → tidak bisa escape bucket/prefix; `filepath.Clean` menghilangkan `..`; tidak ada credential/secret di log (hanya `registered s3 source`); presign TTL default 900s via `presignTTLSeconds`; **fix**: `presignUploadMeta` kini bind ke `username`+`shareHash` — `upload-complete` menolak session user/share lain.
+- [x] 5.4 Migrasi: `migrate` tidak terpengaruh (source baru, aditif); `go test ./cmd/` gagal hanya karena fixture path environment (`/_docker/src/...`) — pre-existing, bukan S3.
+- [x] 5.5 Docs: README section "S3-compatible sources" + contoh config; CHANGELOG "Unreleased (danijh fork)"; swagger regenerated (`swag init` → `swagger/docs/*`, termasuk endpoint presign-upload/upload-complete + varian public).
+
+### Verifikasi E2E produksi (2026-12-03)
+
+- Source `s3://fb-main/clients/test` di docker-compose live: list/upload/download OK.
+- Presigned PUT direct browser→B2 **200 OK** setelah CORS rule (`b2 cors` / console) untuk origin `http://localhost:8030`; fallback chunked otomatis saat presign/CORS gagal.
+- Bug fix selama E2E: `s3File.Read` tidak advance `pos` → preview gambar corrupt (fixed); `S3VirtualPath` double-slash + empty-prefix stat (fixed); statfs partition usage untuk remote (fixed); sidebar usage bar "1 byte" untuk remote tanpa quota (fixed).
 
 ## Risiko utama
 

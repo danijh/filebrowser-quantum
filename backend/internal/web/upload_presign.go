@@ -28,6 +28,8 @@ type presignUploadMeta struct {
 	cleanPath     string
 	realPath      string
 	fullIndexPath string
+	username      string
+	shareHash     string
 	priorSize     int64
 	hasPriorSize  bool
 	totalSize     int64
@@ -209,6 +211,8 @@ func presignUpload(w http.ResponseWriter, r *http.Request, d *Context) (int, err
 		cleanPath:     cleanPath,
 		realPath:      realPath,
 		fullIndexPath: fullIndexPath,
+		username:      d.User.Username,
+		shareHash:     d.Share.Hash,
 		priorSize:     quotaCtx.PriorFileSize,
 		hasPriorSize:  quotaCtx.HasPriorFileSize,
 		totalSize:     totalSize,
@@ -278,7 +282,7 @@ func uploadComplete(w http.ResponseWriter, r *http.Request, d *Context) (int, er
 
 	sessionID := strings.TrimSpace(r.Header.Get(uploadSessionHeader))
 	meta, ok := takePresignUploadMeta(sessionID)
-	if !ok || meta.realPath != realPath {
+	if !ok || meta.realPath != realPath || meta.username != d.User.Username || meta.shareHash != d.Share.Hash {
 		return http.StatusBadRequest, fmt.Errorf("unknown or expired upload session")
 	}
 

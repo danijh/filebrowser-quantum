@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file. For commit guidelines, please refer to [Standard Version](https://github.com/conventional-changelog/standard-version).
 
+## Unreleased (danijh fork)
+
+ **New Features**:
+ - feat(storage): native S3-compatible sources via `s3://bucket/prefix` paths (AWS S3, Backblaze B2, MinIO, Cloudflare R2, etc.) with per-source endpoint/region/credential config
+ - feat(download): presigned GET redirect for remote sources so file bytes flow directly from object storage to the client
+ - feat(upload): presigned PUT for remote sources up to 2 GiB (browser→S3 direct, automatic fallback to chunked upload); new endpoints `POST /api/resources/presign-upload` and `POST /api/resources/upload-complete` (plus `/public/api/...` share variants) with quota reservation/commit and session verification
+ - feat(ffmpeg): media preview/transcode for remote sources via presigned URLs
+ - feat(b2): `filebrowser b2` control-plane commands (`provision`, `buckets`, `create-bucket`, `cors`) for Backblaze B2 app-key provisioning
+ - feat(user): `filebrowser user scope-sync` accepts root scope `/` so per-client sources can carry `quotaBytes` for package-based provisioning
+
+ **Bug Fixes**:
+ - fix(s3fs): correct virtual path double-slash and treat empty mount-root prefix as an existing directory (providers without directory markers)
+ - fix(s3fs): `Read` now advances the stream position so `Seek`/`ReadAt` return correct bytes (fixes broken image previews)
+ - fix(indexing): skip statfs partition usage for remote sources
+ - fix(web): hide sidebar usage bar for remote sources without a meaningful capacity denominator
+ - fix(web): bind presigned upload sessions to the issuing user/share
+
+ **Notes**:
+ - WebDAV returns 501 for S3 sources; empty directories are not persisted; rename is non-atomic copy+delete.
+ - Presigned browser uploads require bucket CORS rules for the filebrowser origin.
+
 ## v2.1.6
 
  **Security**:

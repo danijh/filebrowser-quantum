@@ -800,6 +800,11 @@ const docTemplate = `{
         },
         "/api/auth/otp/generate": {
             "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
                 "description": "Generates a new TOTP secret and QR code for the authenticated user. The password must be URL-encoded and sent in the X-Password header to support special characters.",
                 "consumes": [
                     "application/json"
@@ -846,16 +851,16 @@ const docTemplate = `{
                             }
                         }
                     }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ]
+                }
             }
         },
         "/api/auth/otp/verify": {
             "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
                 "description": "Verifies the provided TOTP code for the authenticated user. The password must be URL-encoded and sent in the X-Password header to support special characters.",
                 "consumes": [
                     "application/json"
@@ -906,12 +911,7 @@ const docTemplate = `{
                             }
                         }
                     }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ]
+                }
             }
         },
         "/api/auth/password/change-required": {
@@ -1824,6 +1824,11 @@ const docTemplate = `{
         },
         "/api/office/callback": {
             "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
                 "description": "Receives callbacks from OnlyOffice document server for document status changes and saves",
                 "consumes": [
                     "application/json"
@@ -1881,14 +1886,14 @@ const docTemplate = `{
                             }
                         }
                     }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ]
+                }
             },
             "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
                 "description": "Receives callbacks from OnlyOffice document server for document status changes and saves",
                 "consumes": [
                     "application/json"
@@ -1946,16 +1951,16 @@ const docTemplate = `{
                             }
                         }
                     }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ]
+                }
             }
         },
         "/api/office/config": {
             "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
                 "description": "Returns the configuration needed for OnlyOffice document editor client",
                 "consumes": [
                     "application/json"
@@ -2013,12 +2018,7 @@ const docTemplate = `{
                             }
                         }
                     }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ]
+                }
             }
         },
         "/api/resources": {
@@ -2761,6 +2761,51 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/resources/presign-upload": {
+            "post": {
+                "description": "Issues a presigned PUT URL when the destination lives on a remote storage backend (e.g. S3). Returns an empty url when unsupported so clients can fall back to regular upload.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Resources"
+                ],
+                "summary": "Get a presigned upload URL for a remote source",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Source name",
+                        "name": "source",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Destination path",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Override existing file",
+                        "name": "override",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.presignUploadResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/resources/preview": {
             "get": {
                 "description": "Returns a preview image based on the requested path and size.",
@@ -2929,6 +2974,35 @@ const docTemplate = `{
                                 "type": "string"
                             }
                         }
+                    }
+                }
+            }
+        },
+        "/api/resources/upload-complete": {
+            "post": {
+                "tags": [
+                    "Resources"
+                ],
+                "summary": "Finalize a presigned upload",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Source name",
+                        "name": "source",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Destination path",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Upload finalized"
                     }
                 }
             }
@@ -4985,6 +5059,50 @@ const docTemplate = `{
                 }
             }
         },
+        "/public/api/resources/presign-upload": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Resources"
+                ],
+                "summary": "Get a presigned upload URL for a public upload share",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Share hash",
+                        "name": "hash",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Destination path within the share",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Override existing file",
+                        "name": "override",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/web.presignUploadResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/public/api/resources/preview": {
             "get": {
                 "description": "Returns a preview (thumbnail) for images or videos accessible via a public share. Preview generation can be disabled globally or per-share. Not available for upload-only shares.",
@@ -5062,6 +5180,35 @@ const docTemplate = `{
                                 "type": "string"
                             }
                         }
+                    }
+                }
+            }
+        },
+        "/public/api/resources/upload-complete": {
+            "post": {
+                "tags": [
+                    "Resources"
+                ],
+                "summary": "Finalize a presigned upload (public share)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Share hash",
+                        "name": "hash",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Destination path within the share",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Upload finalized"
                     }
                 }
             }
@@ -6130,6 +6277,10 @@ const docTemplate = `{
                     "description": "deprecated: always true for supported authentication methods",
                     "type": "boolean"
                 },
+                "disableUserCreation": {
+                    "description": "DisableUserCreation rejects JWT logins for unknown usernames instead of\nauto-provisioning an account with default scopes. Use when accounts are\nmanaged by an external system (e.g. billing provisioning).",
+                    "type": "boolean"
+                },
                 "disableVerifyTLS": {
                     "description": "disable TLS verification (insecure, for testing only)",
                     "type": "boolean"
@@ -6152,6 +6303,10 @@ const docTemplate = `{
                 },
                 "secret": {
                     "description": "secret: Shared secret key/bytes for verifying JWT token signatures (required, eg PUBLIC KEY, RSA PUBLIC KEY, EC PUBLIC KEY, or CERTIFICATE)",
+                    "type": "string"
+                },
+                "sessionCookieSameSite": {
+                    "description": "SessionCookieSameSite controls the SameSite attribute of the session\ncookie issued after a successful external JWT login. Use \"none\" when the\nUI is embedded in a cross-site iframe; requires HTTPS (Secure cookie).",
                     "type": "string"
                 },
                 "userGroups": {
@@ -6540,6 +6695,39 @@ const docTemplate = `{
                 }
             }
         },
+        "settings.S3SourceConfig": {
+            "type": "object",
+            "properties": {
+                "accessKey": {
+                    "description": "supports ${ENV_VAR} expansion",
+                    "type": "string"
+                },
+                "disableSSL": {
+                    "description": "use http:// instead of https://",
+                    "type": "boolean"
+                },
+                "endpoint": {
+                    "description": "e.g. \"https://s3310xxx.r2.cloudflarestorage.com\"; empty = AWS default",
+                    "type": "string"
+                },
+                "pathStyle": {
+                    "description": "path-style addressing (required by MinIO)",
+                    "type": "boolean"
+                },
+                "presignTTLSeconds": {
+                    "description": "PresignTTLSeconds is the lifetime of presigned download URLs (Fase 3). 0 = backend default (900s).",
+                    "type": "integer"
+                },
+                "region": {
+                    "description": "e.g. \"us-east-1\", \"auto\" (R2); empty = us-east-1",
+                    "type": "string"
+                },
+                "secretKey": {
+                    "description": "supports ${ENV_VAR} expansion",
+                    "type": "string"
+                }
+            }
+        },
         "settings.Server": {
             "type": "object",
             "required": [
@@ -6839,6 +7027,14 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/settings.ConditionalRule"
                     }
+                },
+                "s3": {
+                    "description": "S3 holds S3-compatible storage settings. Set when source path uses the s3:// scheme.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/settings.S3SourceConfig"
+                        }
+                    ]
                 },
                 "useLogicalSize": {
                     "description": "calculate sizes based on logical size instead of disk utilization (du -sh), folders will be 0 bytes when empty.",
@@ -8875,6 +9071,20 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "web.presignUploadResponse": {
+            "type": "object",
+            "properties": {
+                "method": {
+                    "type": "string"
+                },
+                "sessionId": {
+                    "type": "string"
+                },
+                "url": {
                     "type": "string"
                 }
             }

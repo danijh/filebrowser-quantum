@@ -64,6 +64,34 @@ Notable features that this fork *does not* have (removed):
 
 FileBrowser Quantum differs significantly from the original version. Many of these changes required a significant overhaul. Creating a fork was a necessary process to make the program better. There have been many growing pains, but a stable release is planned and coming soon.
 
+### S3-compatible sources (danijh fork)
+
+This fork adds native S3-compatible object storage as a first-class source backend (AWS S3, Backblaze B2, MinIO, Cloudflare R2, etc.). Configure a source with an `s3://` path:
+
+```yaml
+server:
+  sources:
+    - path: s3://my-bucket/media
+      name: Media Library
+      defaultEnabled: false
+      config:
+        s3:
+          endpoint: https://s3.us-west-004.backblazeb2.com  # omit for AWS
+          region: us-west-004
+          accessKey: ${S3_ACCESS_KEY}
+          secretKey: ${S3_SECRET_KEY}
+          pathStyle: true        # required for MinIO
+          presignTTLSeconds: 900 # presigned URL lifetime (default 900)
+```
+
+Behavior notes:
+
+- Downloads redirect to presigned GET URLs; uploads up to 2 GiB go directly browser→S3 via presigned PUT (requires bucket CORS), larger files fall back to the regular chunked upload path automatically.
+- Empty directories are not persisted (S3 has no real directories); `rename` is a non-atomic copy+delete.
+- Per-client isolation works with one bucket + prefix-scoped application keys (e.g. Backblaze B2 `namePrefix`).
+- Provisioning helpers: `filebrowser b2 provision|buckets|create-bucket|cors` for Backblaze B2, and `filebrowser user scope-sync` to grant scopes + `quotaBytes` per client for package-based quotas.
+- WebDAV returns 501 for S3 sources (object stores have no POSIX filesystem semantics).
+
 ## The UI
 
 The UI has a simple three-component navigation system:
