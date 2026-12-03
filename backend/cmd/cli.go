@@ -148,10 +148,10 @@ func setUser(username, password, passwordHash string, asAdmin bool) error {
 
 // scopeSyncEntry is one element of the --scopes JSON accepted by scope-sync.
 type scopeSyncEntry struct {
-	Scope      string                      `json:"scope"`
+	Scope       string                       `json:"scope"`
 	Permissions *users.SourceFilePermissions `json:"permissions,omitempty"`
-	QuotaBytes int64                       `json:"quotaBytes,omitempty"`
-	QuotaMeter string                      `json:"quotaMeter,omitempty"`
+	QuotaBytes  int64                        `json:"quotaBytes,omitempty"`
+	QuotaMeter  string                       `json:"quotaMeter,omitempty"`
 }
 
 // syncUserScopes replaces all BackendScopes of a user that belong to one
@@ -178,8 +178,12 @@ func syncUserScopes(username, sourceKey, scopesJSON string) error {
 	newScopes := make([]users.BackendScope, 0, len(entries))
 	seen := map[string]bool{}
 	for _, e := range entries {
-		scopePath := path.Clean("/" + strings.TrimPrefix(strings.TrimSpace(e.Scope), "/"))
-		if scopePath == "/" || strings.Contains(scopePath, "..") || seen[scopePath] {
+		rawScope := strings.TrimSpace(e.Scope)
+		if rawScope == "" {
+			continue
+		}
+		scopePath := path.Clean("/" + strings.TrimPrefix(rawScope, "/"))
+		if strings.Contains(scopePath, "..") || seen[scopePath] {
 			continue
 		}
 		seen[scopePath] = true
