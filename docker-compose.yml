@@ -13,8 +13,8 @@ services:
       - "8030:80"
     environment:
       - TZ=Asia/Makassar
-      - B2_APP_KEY=${B2_APP_KEY}
       - B2_APP_KEY_TESTCLIENT=${B2_APP_KEY_TESTCLIENT}
+      - B2_APP_KEY_TEST=${B2_APP_KEY_TEST}
     volumes:
       - ./data/config:/home/filebrowser/data
       - ./data/tmp:/home/filebrowser/tmp
