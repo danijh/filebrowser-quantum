@@ -90,7 +90,7 @@ Behavior notes:
 - Empty directories are not persisted (S3 has no real directories); `rename` is a non-atomic copy+delete.
 - Per-client isolation works with one bucket + prefix-scoped application keys (e.g. Backblaze B2 `namePrefix`).
 - Provisioning helpers: `filebrowser b2 provision|buckets|create-bucket|cors` for Backblaze B2, and `filebrowser user scope-sync` to grant scopes + `quotaBytes` per client for package-based quotas. `b2 provision --user <name> --quota-bytes <n>` creates the app key and applies the user scope/quota in one step.
-- Plan-based quotas: define `server.quotaPackages` (name = billing product slug, e.g. FOSSBilling `config.storage`; `limitBytes`, `meter`) and let provisioning pass `--quota-package <slug>` to `user scope-sync` or `b2 provision --user` — the byte limit resolves from config, so upgrades/downgrades only need the new slug.
+- Plan-based quotas: define `server.quotaPackages` (name = billing product slug, e.g. FOSSBilling `config.storage`; `limitBytes`, `meter`) and let provisioning pass `--quota-package <slug>` to `user scope-sync` or `b2 provision --user` — the byte limit resolves from config, so upgrades/downgrades only need the new slug. Alternatively pass `--quota-product <id>` to resolve the limit live from the FOSSBilling admin API (`product/get_list` → `config.storage`, e.g. "40 GB") using `FOSSBILLING_BASE_URL` + `FOSSBILLING_ADMIN_TOKEN` — product edits in the billing admin take effect on the next provisioning call.
 - WebDAV returns 501 for S3 sources (object stores have no POSIX filesystem semantics).
 
 ## The UI

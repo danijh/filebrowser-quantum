@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/adapters/fs/files"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/fossbilling"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing/iteminfo"
@@ -155,12 +157,27 @@ type scopeSyncEntry struct {
 }
 
 // resolveScopeQuota returns the effective quota limit/meter for a scope entry:
-// explicit --quota-bytes/--quota-meter win; otherwise the named quota package
-// (server.quotaPackages in config.yaml, slugged like the billing product's
-// config.storage) supplies the values. Returns (0, "", nil) when neither is set.
-func resolveScopeQuota(quotaPackage string, quotaBytes int64, quotaMeter string) (int64, string, error) {
+// explicit --quota-bytes/--quota-meter win; then --quota-product resolves the
+// limit live from the FOSSBilling product's config.storage; finally the named
+// quota package (server.quotaPackages in config.yaml) supplies static values.
+// Returns (0, "", nil) when none is set.
+func resolveScopeQuota(quotaPackage, quotaProduct string, quotaBytes int64, quotaMeter string) (int64, string, error) {
 	if quotaBytes > 0 {
 		return quotaBytes, quotaMeter, nil
+	}
+	if quotaProduct != "" {
+		if quotaPackage != "" {
+			return 0, "", fmt.Errorf("--quota-product and --quota-package are mutually exclusive")
+		}
+		client, err := fossbilling.FromEnv()
+		if err != nil {
+			return 0, "", err
+		}
+		bytes, err := client.ProductQuota(context.Background(), quotaProduct)
+		if err != nil {
+			return 0, "", err
+		}
+		return bytes, quotaMeter, nil
 	}
 	if quotaPackage == "" {
 		return 0, "", nil
@@ -176,8 +193,9 @@ func resolveScopeQuota(quotaPackage string, quotaBytes int64, quotaMeter string)
 // source (matched by backend path) with the scopes given as JSON. Scopes for
 // other sources are preserved. Used by external provisioning (e.g. billing
 // sync) to grant per-product folders without going through the web API.
-// Entries without quotaBytes inherit the quota package named by quotaPackage.
-func syncUserScopes(username, sourceKey, scopesJSON, quotaPackage string) error {
+// Entries without quotaBytes inherit the quota package/product named by
+// quotaPackage/quotaProduct.
+func syncUserScopes(username, sourceKey, scopesJSON, quotaPackage, quotaProduct string) error {
 	user, err := state.GetUserByUsername(username)
 	if err != nil {
 		return fmt.Errorf("user %s not found", username)
@@ -192,7 +210,7 @@ func syncUserScopes(username, sourceKey, scopesJSON, quotaPackage string) error 
 	if err := json.Unmarshal([]byte(scopesJSON), &entries); err != nil {
 		return fmt.Errorf("invalid --scopes JSON: %w", err)
 	}
-	pkgBytes, pkgMeter, err := resolveScopeQuota(quotaPackage, 0, "")
+	pkgBytes, pkgMeter, err := resolveScopeQuota(quotaPackage, quotaProduct, 0, "")
 	if err != nil {
 		return err
 	}

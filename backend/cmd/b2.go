@@ -139,6 +139,7 @@ type B2ProvisionCmd struct {
 	QuotaBytes   int64  `name:"quota-bytes" help:"Scope storage limit in bytes for --user (e.g. 53687091200 = 50 GiB)"`
 	QuotaMeter   string `name:"quota-meter" help:"Quota meter for --user: index_size (default) or accounted"`
 	QuotaPackage string `name:"quota-package" help:"Named plan from server.quotaPackages; used when --quota-bytes is not set"`
+	QuotaProduct string `name:"quota-product" help:"FOSSBilling product id; resolves quota live from product config.storage"`
 }
 
 // defaultClientCapabilities are the minimum caps a per-client data key needs for
@@ -220,14 +221,14 @@ func (p *B2ProvisionCmd) Run() error {
 	}
 
 	if p.User != "" {
-		quotaBytes, quotaMeter, err := resolveScopeQuota(p.QuotaPackage, p.QuotaBytes, p.QuotaMeter)
+		quotaBytes, quotaMeter, err := resolveScopeQuota(p.QuotaPackage, p.QuotaProduct, p.QuotaBytes, p.QuotaMeter)
 		if err != nil {
 			return err
 		}
 		if err := p.applyUserScope(sourceName, quotaBytes, quotaMeter); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: could not apply scope/quota for user %q: %v\n", p.User, err)
-			fmt.Fprintf(os.Stderr, "after adding the source above and restarting, run:\n  filebrowser user scope-sync %s --source %s --scopes '%s'%s\n",
-				p.User, sourceName, provisionScopeJSON(p.Scope, quotaBytes, quotaMeter), quotaPackageFlag(p.QuotaPackage))
+			fmt.Fprintf(os.Stderr, "after adding the source above and restarting, run:\n  filebrowser user scope-sync %s --source %s --scopes '%s'%s%s\n",
+				p.User, sourceName, provisionScopeJSON(p.Scope, quotaBytes, quotaMeter), quotaPackageFlag(p.QuotaPackage), quotaProductFlag(p.QuotaProduct))
 		}
 	}
 	return nil
@@ -241,12 +242,20 @@ func quotaPackageFlag(name string) string {
 	return " --quota-package " + name
 }
 
+// quotaProductFlag renders the --quota-product suffix for printed commands.
+func quotaProductFlag(id string) string {
+	if id == "" {
+		return ""
+	}
+	return " --quota-product " + id
+}
+
 // applyUserScope grants the filebrowser user a scope (and optional storage
 // quota) on the newly provisioned source. Requires the database to be
 // initialized — runCLI routes 'b2 provision --user ...' through init.
 func (p *B2ProvisionCmd) applyUserScope(sourceName string, quotaBytes int64, quotaMeter string) error {
 	scopesJSON := provisionScopeJSON(p.Scope, quotaBytes, quotaMeter)
-	return syncUserScopes(p.User, sourceName, scopesJSON, p.QuotaPackage)
+	return syncUserScopes(p.User, sourceName, scopesJSON, p.QuotaPackage, p.QuotaProduct)
 }
 
 // provisionScopeJSON builds the --scopes payload for user scope-sync.

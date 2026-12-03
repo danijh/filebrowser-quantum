@@ -15,6 +15,12 @@ services:
       - TZ=Asia/Makassar
       - B2_APP_KEY_TESTCLIENT=${B2_APP_KEY_TESTCLIENT}
       - B2_APP_KEY_TEST=${B2_APP_KEY_TEST}
+      # FOSSBilling admin API — untuk `user scope-sync --quota-product`
+      # (resolve config.storage produk jadi bytes secara live).
+      - FOSSBILLING_BASE_URL=${FOSSBILLING_BASE_URL:-http://host.docker.internal:8086}
+      - FOSSBILLING_ADMIN_TOKEN=${FOSSBILLING_ADMIN_TOKEN}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./data/config:/home/filebrowser/data
       - ./data/tmp:/home/filebrowser/tmp

@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file. For commit 
  - feat(b2): `filebrowser b2` control-plane commands (`provision`, `buckets`, `create-bucket`, `cors`) for Backblaze B2 app-key provisioning; `provision --user/--scope/--quota-bytes/--quota-meter` also grants the filebrowser scope + storage quota in one step
  - feat(user): `filebrowser user scope-sync` accepts root scope `/` so per-client sources can carry `quotaBytes` for package-based provisioning
  - feat(settings): `server.quotaPackages` maps plan slugs (billing product `config.storage`) to `limitBytes`/`meter`; `user scope-sync` and `b2 provision --user` accept `--quota-package` to resolve quotas automatically on activate/upgrade/downgrade
+ - feat(provisioning): `--quota-product <id>` resolves scope quota live from FOSSBilling `product/get_list` → `config.storage` (e.g. "40 GB"), so product changes in the billing admin apply on the next sync without editing filebrowser config
 
  **Bug Fixes**:
  - fix(s3fs): correct virtual path double-slash and treat empty mount-root prefix as an existing directory (providers without directory markers)

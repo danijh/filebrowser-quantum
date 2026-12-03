@@ -57,6 +57,7 @@ type UserScopeSyncCmd struct {
 	Source       string `name:"source" help:"Source name or backend path (e.g. juicefs or /juicefs)"`
 	Scopes       string `name:"scopes" help:"JSON array of scopes to set for that source, e.g. [{\"scope\":\"/folder\",\"quotaBytes\":1073741824}]"`
 	QuotaPackage string `name:"quota-package" help:"Named plan from server.quotaPackages; fills quotaBytes/quotaMeter for entries that don't set them"`
+	QuotaProduct string `name:"quota-product" help:"FOSSBilling product id; resolves quota live from product config.storage"`
 }
 
 type UserQuotaSyncCmd struct {
@@ -199,7 +200,7 @@ func (p *UserPromoteCmd) Run() error {
 }
 
 func (s *UserScopeSyncCmd) Run() error {
-	return syncUserScopes(s.Username, s.Source, s.Scopes, s.QuotaPackage)
+	return syncUserScopes(s.Username, s.Source, s.Scopes, s.QuotaPackage, s.QuotaProduct)
 }
 
 func (q *UserQuotaSyncCmd) Run() error {
