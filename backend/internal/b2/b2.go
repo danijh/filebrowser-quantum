@@ -203,7 +203,7 @@ func (c *Client) UpdateBucketCORS(bucketID string, rules []CORSRule) error {
 // KeyResult is the credential pair returned by b2_create_key. ApplicationKey is
 // shown only once — callers must persist it immediately.
 type KeyResult struct {
-	KeyID          string `json:"keyId"`
+	KeyID          string `json:"applicationKeyId"`
 	ApplicationKey string `json:"applicationKey"`
 }
 
