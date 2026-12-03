@@ -16,11 +16,13 @@ services:
       - B2_APP_KEY_TESTCLIENT=${B2_APP_KEY_TESTCLIENT}
       - B2_APP_KEY_TEST=${B2_APP_KEY_TEST}
       # FOSSBilling admin API — untuk `user scope-sync --quota-product`
-      # (resolve config.storage produk jadi bytes secara live).
-      - FOSSBILLING_BASE_URL=${FOSSBILLING_BASE_URL:-http://host.docker.internal:8086}
+      # (resolve config.storage produk jadi bytes secara live). `app`
+      # adalah alias container FOSSBilling di network sangatta-cloud-staging.
+      - FOSSBILLING_BASE_URL=${FOSSBILLING_BASE_URL:-http://app}
       - FOSSBILLING_ADMIN_TOKEN=${FOSSBILLING_ADMIN_TOKEN}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    networks:
+      - default
+      - fossbilling
     volumes:
       - ./data/config:/home/filebrowser/data
       - ./data/tmp:/home/filebrowser/tmp
@@ -30,3 +32,8 @@ services:
         target: /juicefs
         bind:
           propagation: rshared
+
+networks:
+  fossbilling:
+    external: true
+    name: sangatta-cloud-staging_default
