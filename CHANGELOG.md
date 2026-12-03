@@ -9,7 +9,7 @@ All notable changes to this project will be documented in this file. For commit 
  - feat(download): presigned GET redirect for remote sources so file bytes flow directly from object storage to the client
  - feat(upload): presigned PUT for remote sources up to 2 GiB (browser→S3 direct, automatic fallback to chunked upload); new endpoints `POST /api/resources/presign-upload` and `POST /api/resources/upload-complete` (plus `/public/api/...` share variants) with quota reservation/commit and session verification
  - feat(ffmpeg): media preview/transcode for remote sources via presigned URLs
- - feat(b2): `filebrowser b2` control-plane commands (`provision`, `buckets`, `create-bucket`, `cors`) for Backblaze B2 app-key provisioning
+ - feat(b2): `filebrowser b2` control-plane commands (`provision`, `buckets`, `create-bucket`, `cors`) for Backblaze B2 app-key provisioning; `provision --user/--scope/--quota-bytes/--quota-meter` also grants the filebrowser scope + storage quota in one step
  - feat(user): `filebrowser user scope-sync` accepts root scope `/` so per-client sources can carry `quotaBytes` for package-based provisioning
 
  **Bug Fixes**:

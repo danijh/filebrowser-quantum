@@ -89,7 +89,7 @@ Behavior notes:
 - Downloads redirect to presigned GET URLs; uploads up to 2 GiB go directly browser→S3 via presigned PUT (requires bucket CORS), larger files fall back to the regular chunked upload path automatically.
 - Empty directories are not persisted (S3 has no real directories); `rename` is a non-atomic copy+delete.
 - Per-client isolation works with one bucket + prefix-scoped application keys (e.g. Backblaze B2 `namePrefix`).
-- Provisioning helpers: `filebrowser b2 provision|buckets|create-bucket|cors` for Backblaze B2, and `filebrowser user scope-sync` to grant scopes + `quotaBytes` per client for package-based quotas.
+- Provisioning helpers: `filebrowser b2 provision|buckets|create-bucket|cors` for Backblaze B2, and `filebrowser user scope-sync` to grant scopes + `quotaBytes` per client for package-based quotas. `b2 provision --user <name> --quota-bytes <n>` creates the app key and applies the user scope/quota in one step.
 - WebDAV returns 501 for S3 sources (object stores have no POSIX filesystem semantics).
 
 ## The UI

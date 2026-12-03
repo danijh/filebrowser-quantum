@@ -249,6 +249,12 @@ func runCLI() (keepGoing bool, dbExists bool) {
 		requireExistingConfig(configPath)
 		dbExists = initializeDatabase(configPath, false)
 		return true, dbExists
+	case strings.HasPrefix(cmd, "b2 provision") && rootCLI.B2.Provision.User != "":
+		// --user needs the user database for scope/quota sync.
+		requireExistingConfig(configPath)
+		dbExists = initializeDatabase(configPath, true)
+		parser.FatalIfErrorf(ctx.Run(&rootCLI))
+		return false, dbExists
 	case cmd == "version" || cmd == "setup" || strings.HasPrefix(cmd, "b2"):
 		parser.FatalIfErrorf(ctx.Run(&rootCLI))
 		return false, false

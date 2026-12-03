@@ -94,6 +94,7 @@ Tujuan: menambahkan sumber storage S3-compatible (AWS S3, MinIO, Cloudflare R2, 
 
 - [x] `internal/b2`: Native API client (`b2_authorize_account`, `b2_list_buckets`, `b2_create_bucket`, `b2_create_key`) — terpisah dari data path S3. `s3ApiUrl` dari authorize response dipakai langsung (format `apiNNN` baru tidak mengandung region).
 - [x] `filebrowser b2 provision <client> --bucket X`: buat app key dengan `namePrefix=clients/<client>/` + capabilities `listBuckets,listFiles,readFiles,writeFiles,deleteFiles` (tanpa `listAllBucketNames`), lalu cetak snippet `server.sources` siap pakai (endpoint/region diturunkan dari `apiUrl`).
+- [x] `b2 provision` + quota integration: flag `--user`, `--scope` (default `/`), `--quota-bytes`, `--quota-meter` — me-route lewat init DB dan memanggil `syncUserScopes` langsung (package-based quota per klien). Bila source belum ada di config, warning + command `user scope-sync` siap-jalan dicetak.
 - [x] `filebrowser b2 buckets` (list bucket) dan `filebrowser b2 create-bucket <name>` (allPrivate; butuh master/provisioning key).
 - [x] Kredensial provisioning via env `B2_KEY_ID`/`B2_APP_KEY` — master key tidak masuk config filebrowser.
 
