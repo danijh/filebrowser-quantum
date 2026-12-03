@@ -229,9 +229,11 @@ func (i *s3FileInfo) StorageSameFile(other fs.FileInfo) bool {
 // statKey returns FileInfo for an object key, or a synthesized dir info when
 // the key is a non-empty prefix. Returns fs.ErrNotExist otherwise.
 func (f *FS) statKey(key string) (fs.FileInfo, error) {
-	if key == "" {
-		// virtual root: dir iff bucket/prefix has any content
-		return f.statDir("")
+	if key == "" || key == f.prefix {
+		// virtual root / mount prefix: dir iff bucket/prefix has any content.
+		// Never HeadObject the bare prefix — B2 answers 403 (not 404) for a
+		// missing key, which would surface as permission denied.
+		return f.statDir(key)
 	}
 	head, err := f.client.HeadObject(context.Background(), &s3.HeadObjectInput{
 		Bucket: aws.String(f.bucket),
