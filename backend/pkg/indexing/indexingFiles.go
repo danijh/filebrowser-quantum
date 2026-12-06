@@ -30,6 +30,11 @@ var (
 	realPathGeneration atomic.Uint64
 )
 
+// OnFullScanDone, when set, is invoked after a routine full scan completes.
+// scanStart is the unix time the scan began; recursive reports whether the
+// scan descended into subdirectories.
+var OnFullScanDone func(sourceName, scanPath string, scanStart int64, recursive bool)
+
 // getDiskUsage returns the actual disk space used by a file in bytes
 // This is a simplified helper for shallow calculations and API calls
 // For scanning with hardlink detection, use handleFile instead

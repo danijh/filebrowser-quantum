@@ -21,7 +21,7 @@ var (
 	folderQuotasBySource  map[string][]string // source path -> quota ids
 	quotaCounters         map[string]*quotaCounterMem
 	reservationsBySession map[string][]quotaReservation
-	pendingIndexDelta     map[string]int64 // quota_id -> bytes not yet in index
+	pendingIndexDelta     map[string][]pendingIndexEntry // quota_id -> bytes not yet in index
 	quotaFlusher          *quotaCounterFlusher
 )
 
@@ -32,10 +32,22 @@ type quotaCounterMem struct {
 }
 
 type quotaReservation struct {
-	QuotaID string
-	Bytes   int64
-	Meter   string
-	Kind    string
+	QuotaID    string
+	Bytes      int64
+	Meter      string
+	Kind       string
+	SourceName string
+	DestPath   string
+}
+
+// pendingIndexEntry tracks committed bytes awaiting absorption into the
+// folder-size index, with enough context to drop the entry once a scan that
+// started after the commit covers the destination path.
+type pendingIndexEntry struct {
+	bytes    int64
+	at       int64 // unix commit time
+	source   string
+	destPath string
 }
 
 func initQuotaMaps() {
@@ -43,12 +55,13 @@ func initQuotaMaps() {
 	folderQuotasBySource = make(map[string][]string)
 	quotaCounters = make(map[string]*quotaCounterMem)
 	reservationsBySession = make(map[string][]quotaReservation)
-	pendingIndexDelta = make(map[string]int64)
+	pendingIndexDelta = make(map[string][]pendingIndexEntry)
 }
 
 // InitQuotas loads quota rows and starts the counter flusher.
 func InitQuotas(cfg settings.Database) error {
 	initQuotaMaps()
+	indexing.OnFullScanDone = reconcilePendingIndexDelta
 	if sqlDb == nil {
 		return nil
 	}
@@ -486,7 +499,55 @@ func getCounterReserved(quotaID string) int64 {
 func getPendingIndexDelta(quotaID string) int64 {
 	quotasMux.RLock()
 	defer quotasMux.RUnlock()
-	return pendingIndexDelta[quotaID]
+	var total int64
+	for _, e := range pendingIndexDelta[quotaID] {
+		total += e.bytes
+	}
+	return total
+}
+
+// reconcilePendingIndexDelta drops pending entries that a completed routine
+// scan has already absorbed into the folder-size index. An entry is absorbed
+// when the scan started after the commit and its path coverage includes the
+// committed destination: recursive scans cover their whole subtree, while the
+// non-recursive root scan only observes direct children of "/".
+func reconcilePendingIndexDelta(sourceName, scanPath string, scanStart int64, recursive bool) {
+	quotasMux.Lock()
+	defer quotasMux.Unlock()
+	for quotaID, entries := range pendingIndexDelta {
+		kept := entries[:0]
+		for _, e := range entries {
+			if e.source == sourceName && e.at <= scanStart && scanEntryCovered(scanPath, e.destPath, recursive) {
+				continue
+			}
+			kept = append(kept, e)
+		}
+		if len(kept) == 0 {
+			delete(pendingIndexDelta, quotaID)
+		} else {
+			pendingIndexDelta[quotaID] = kept
+		}
+	}
+}
+
+func scanEntryCovered(scanPath, destPath string, recursive bool) bool {
+	sp := normalizeQuotaPath(scanPath)
+	dp := normalizeQuotaPath(destPath)
+	if !indexPathCovers(sp, dp) {
+		return false
+	}
+	if recursive {
+		return true
+	}
+	return quotaPathDir(dp) == sp
+}
+
+func quotaPathDir(p string) string {
+	p = normalizeQuotaPath(p)
+	if i := strings.LastIndex(p, "/"); i > 0 {
+		return p[:i]
+	}
+	return "/"
 }
 
 func indexFolderUsage(sourceName, indexPath string) (int64, int64) {
@@ -623,10 +684,12 @@ func ReserveQuota(sessionID string, checks []QuotaReserveCheck) error {
 			continue
 		}
 		reservationsBySession[sessionID] = append(reservationsBySession[sessionID], quotaReservation{
-			QuotaID: chk.QuotaID,
-			Bytes:   chk.DeltaBytes,
-			Meter:   chk.Meter,
-			Kind:    chk.Kind,
+			QuotaID:    chk.QuotaID,
+			Bytes:      chk.DeltaBytes,
+			Meter:      chk.Meter,
+			Kind:       chk.Kind,
+			SourceName: chk.SourceName,
+			DestPath:   chk.DestPath,
 		})
 	}
 	return nil
@@ -692,7 +755,12 @@ func CommitQuota(sessionID string, deltaBytes int64) error {
 			c.Dirty = true
 			markQuotaCounterDirty(r.QuotaID)
 		} else {
-			pendingIndexDelta[r.QuotaID] += commitBytes
+			pendingIndexDelta[r.QuotaID] = append(pendingIndexDelta[r.QuotaID], pendingIndexEntry{
+				bytes:    commitBytes,
+				at:       time.Now().Unix(),
+				source:   r.SourceName,
+				destPath: r.DestPath,
+			})
 		}
 	}
 
@@ -905,16 +973,38 @@ type QuotaReserveCheck struct {
 	LimitBytes int64
 	UsedBytes  int64
 	DeltaBytes int64
+	SourceName string
+	DestPath   string
 }
 
 // ClearPendingIndexDelta clears overlay after index refresh.
 func ClearPendingIndexDelta(quotaID string, delta int64) {
 	quotasMux.Lock()
 	defer quotasMux.Unlock()
-	if pendingIndexDelta[quotaID] <= delta {
+	entries := pendingIndexDelta[quotaID]
+	remaining := delta
+	for i := range entries {
+		if remaining <= 0 {
+			break
+		}
+		if entries[i].bytes <= remaining {
+			remaining -= entries[i].bytes
+			entries[i].bytes = 0
+		} else {
+			entries[i].bytes -= remaining
+			remaining = 0
+		}
+	}
+	kept := entries[:0]
+	for _, e := range entries {
+		if e.bytes > 0 {
+			kept = append(kept, e)
+		}
+	}
+	if len(kept) == 0 {
 		delete(pendingIndexDelta, quotaID)
 	} else {
-		pendingIndexDelta[quotaID] -= delta
+		pendingIndexDelta[quotaID] = kept
 	}
 }
 
@@ -934,6 +1024,8 @@ func BuildReserveChecks(principal *users.User, sourceName, sourcePath, destIndex
 			LimitBytes: fq.LimitBytes,
 			UsedBytes:  used,
 			DeltaBytes: delta,
+			SourceName: sourceName,
+			DestPath:   destIndexPath,
 		})
 	}
 
@@ -956,6 +1048,8 @@ func BuildReserveChecks(principal *users.User, sourceName, sourcePath, destIndex
 			LimitBytes: sq.LimitBytes,
 			UsedBytes:  used,
 			DeltaBytes: delta,
+			SourceName: sourceName,
+			DestPath:   destIndexPath,
 		})
 	}
 
@@ -1032,6 +1126,8 @@ func BuildCopyMoveReserveChecks(principal *users.User, sourceName, sourcePath, f
 			LimitBytes: fq.LimitBytes,
 			UsedBytes:  used,
 			DeltaBytes: delta,
+			SourceName: sourceName,
+			DestPath:   toIndexPath,
 		})
 	}
 
@@ -1058,6 +1154,8 @@ func BuildCopyMoveReserveChecks(principal *users.User, sourceName, sourcePath, f
 			LimitBytes: sq.LimitBytes,
 			UsedBytes:  used,
 			DeltaBytes: delta,
+			SourceName: sourceName,
+			DestPath:   toIndexPath,
 		})
 	}
 

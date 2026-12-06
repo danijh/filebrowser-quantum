@@ -170,6 +170,10 @@ func (s *Scanner) runFullScanRoot() {
 	s.purgeStaleEntries(true, false) // isRoot=true, isQuickScan=false
 	s.syncStatsWithDB()
 
+	if OnFullScanDone != nil {
+		OnFullScanDone(s.idx.Name, "/", s.scanStartTime, false)
+	}
+
 	s.resetHardlinkTracking()
 
 	s.idx.mu.Lock()
@@ -294,6 +298,10 @@ func (s *Scanner) runFullScanChild() {
 		if err := s.idx.SyncFolderSizesToDB(); err != nil {
 			logger.Errorf("[%s] Failed to sync folder sizes: %v", s.scanPath, err)
 		}
+	}
+
+	if OnFullScanDone != nil {
+		OnFullScanDone(s.idx.Name, s.scanPath, s.scanStartTime, true)
 	}
 
 	s.resetHardlinkTracking()
