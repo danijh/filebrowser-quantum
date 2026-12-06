@@ -16,6 +16,8 @@ import (
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/fossbilling"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage/s3fs"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing/iteminfo"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/settings"
@@ -352,8 +354,33 @@ func syncUserQuotas(username, sourceKey, quotasJSON string) error {
 		applied++
 	}
 	fmt.Printf("successfully synced %d folder quota(s) for %s on %s\n", applied, username, sourcePath)
+	quotaPaths := make([]string, 0, len(desiredByPath))
+	for quotaPath := range desiredByPath {
+		quotaPaths = append(quotaPaths, quotaPath)
+	}
+	ensureRemoteQuotaDirs(sourcePath, quotaPaths)
 	state.NotifyExternalChange()
 	return nil
+}
+
+// ensureRemoteQuotaDirs materializes remote (S3) quota roots with a zero-byte
+// .keep object so the index reports folder sizes and index meters stay
+// effective. Local backends already have real directories and are skipped.
+// S3 sources are not registered in CLI mode, so RegisterSources runs first;
+// failures only skip remote writes, never fail the sync.
+func ensureRemoteQuotaDirs(sourcePath string, quotaPaths []string) {
+	if err := s3fs.RegisterSources(settings.Config.Server.SourceMap); err != nil {
+		logger.Warningf("quota-sync: could not register s3 sources: %v", err)
+	}
+	for _, quotaPath := range quotaPaths {
+		full := path.Join(sourcePath, quotaPath, ".keep")
+		if !storage.IsRemote(full) {
+			continue
+		}
+		if err := storage.WriteFile(full, nil, 0o644); err != nil {
+			logger.Warningf("quota-sync: could not create %s: %v", full, err)
+		}
+	}
 }
 
 func promoteUser(username string) error {
