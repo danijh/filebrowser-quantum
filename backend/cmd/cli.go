@@ -336,18 +336,16 @@ func syncUserQuotas(username, sourceKey, quotasJSON string) error {
 				break
 			}
 		}
-		meter := d.meter
-		if meter == "" {
-			// CLI tidak punya index — index_size akan ditolak validasi dan
-			// accounted tetap akurat untuk pemakaian yang ditulis via filebrowser.
-			meter = "accounted"
-		}
+		// Empty meter means "not specified": UpdateFolderQuota preserves the
+		// stored meter and CreateFolderQuota defaults to index_size. Index
+		// meters are allowed from CLI (ValidateConfiguredMeter exempts CLI
+		// mode); the server resolves the effective meter at runtime.
 		if existingID != "" {
-			if _, err := state.UpdateFolderQuota(existingID, d.limitBytes, meter, nil); err != nil {
+			if _, err := state.UpdateFolderQuota(existingID, d.limitBytes, d.meter, nil); err != nil {
 				return fmt.Errorf("could not update quota %s: %w", existingID, err)
 			}
 		} else {
-			if _, err := state.CreateFolderQuota(sourcePath, quotaPath, user.ID, d.limitBytes, meter); err != nil {
+			if _, err := state.CreateFolderQuota(sourcePath, quotaPath, user.ID, d.limitBytes, d.meter); err != nil {
 				return fmt.Errorf("could not create quota for %s: %w", quotaPath, err)
 			}
 		}
