@@ -1,27 +1,26 @@
 package quota
 
 import (
-
-	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	quotadb "github.com/gtsteffaniak/filebrowser/backend/internal/database/quota"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
 	"github.com/gtsteffaniak/filebrowser/backend/internal/state"
+	"github.com/gtsteffaniak/filebrowser/backend/internal/storage"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/settings"
 )
 
 // UploadContext describes an upload admission check.
 type UploadContext struct {
-	Principal       *users.User
-	SourceName      string
-	SourcePath      string
-	DestIndexPath   string
-	DestRealPath    string
-	ShareHash       string
-	ShareLimitBytes int64
-	SessionID       string
-	TotalSize       int64
-	HasKnownSize    bool
-	PriorFileSize   int64
+	Principal        *users.User
+	SourceName       string
+	SourcePath       string
+	DestIndexPath    string
+	DestRealPath     string
+	ShareHash        string
+	ShareLimitBytes  int64
+	SessionID        string
+	TotalSize        int64
+	HasKnownSize     bool
+	PriorFileSize    int64
 	HasPriorFileSize bool
 }
 
@@ -117,10 +116,19 @@ func ScopeQuotaForSource(user *users.User, sourceName string) (quotadb.Snapshot,
 		return quotadb.Snapshot{}, false
 	}
 	for _, bs := range user.BackendScopes {
-		if bs.Path != sourceInfo.Path || bs.Quota == nil || bs.Quota.LimitBytes <= 0 {
+		if bs.Path != sourceInfo.Path {
 			continue
 		}
-		return state.ScopeQuotaSnapshot(user, sourceName, bs.Quota), true
+		if bs.Quota != nil && bs.Quota.LimitBytes > 0 {
+			return state.ScopeQuotaSnapshot(user, sourceName, bs.Quota), true
+		}
+		// Folder quotas bound to this user at their scope root (set by
+		// `user quota-sync` provisioning) surface the same sidebar meter.
+		if scopePath, err := user.GetScopeForSourcePath(sourceInfo.Path); err == nil {
+			if q, qerr := state.GetFolderQuotaByPathAndUser(sourceInfo.Path, scopePath, user.ID); qerr == nil {
+				return state.FolderQuotaSnapshot(*q, sourceName), true
+			}
+		}
 	}
 	return quotadb.Snapshot{}, false
 }
