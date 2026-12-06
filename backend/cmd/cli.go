@@ -311,7 +311,9 @@ func syncUserQuotas(username, sourceKey, quotasJSON string) error {
 	desiredByPath := make(map[string]desired, len(entries))
 	for _, e := range entries {
 		quotaPath := path.Clean("/" + strings.TrimPrefix(strings.TrimSpace(e.Path), "/"))
-		if quotaPath == "/" || strings.Contains(quotaPath, "..") || e.LimitBytes <= 0 {
+		// "/" is allowed: dedicated per-client sources mount at the user's
+		// root scope, so the package quota applies to the whole source.
+		if strings.Contains(quotaPath, "..") || e.LimitBytes <= 0 {
 			continue
 		}
 		desiredByPath[quotaPath] = desired{limitBytes: e.LimitBytes, meter: e.Meter}
