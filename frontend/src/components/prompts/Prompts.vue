@@ -109,6 +109,7 @@ import RequirePasswordChange from "./RequirePasswordChange.vue";
 import Access from "./Access.vue";
 import Password from "./Password.vue";
 import MasterKeyPassphrase from "./MasterKeyPassphrase.vue";
+import RecoveryPhraseSetup from "./RecoveryPhraseSetup.vue";
 import PlaybackQueue from "./PlaybackQueue.vue";
 import VisualizerSettings from "./VisualizerSettings.vue";
 import EditorSettings from "./EditorSettings.vue";
@@ -169,6 +170,7 @@ export default {
     Access,
     Password,
     MasterKeyPassphrase,
+    RecoveryPhraseSetup,
     PlaybackQueue,
     VisualizerSettings,
     EditorSettings,

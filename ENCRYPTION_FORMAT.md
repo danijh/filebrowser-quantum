@@ -152,6 +152,45 @@ Agar penerima share link bisa mendekripsi file `.enc` tanpa master key pemilik, 
 - Passphrase share dikomunikasikan di luar band oleh pembuat share. Tanpa passphrase, `.enc` di share tetap ciphertext mentah.
 - Bundle terekspos lewat `GET /public/api/share/info` — aman karena semua materi kunci tetap terenkripsi.
 
+### 4.3 Envelope v2 — master secret ter-wrap (passphrase bisa diganti)
+
+Envelope v1 menurunkan `master_kek` langsung dari passphrase — passphrase tidak
+bisa diganti tanpa meng-enkripsi ulang semua file. Envelope **v2** membungkus
+master secret acak:
+
+```
+master_secret = random 32 byte                     // file-wrap key sesungguhnya
+kek_pass      = KDF(passphrase, salt, params)      // sama seperti v1
+wrapped_key   = nonce(12) || AES-256-GCM(kek_pass, nonce,
+                  master_secret, AAD="fbqenc-envelope-v2")
+envelope v2   = field v1 + wrapped_key
+```
+
+- File `.enc` tidak berubah — file key tetap di-wrap `master_secret`.
+- Ganti passphrase = derive `kek_pass` baru → wrap ulang `master_secret` yang
+  sama → update envelope. Tidak menyentuh file.
+- File ekspor/impor membawa `wrappedKey` (lihat §4.1); `v` di-set 2 bila ada.
+
+### 4.4 Recovery blob (server-side, per user)
+
+Untuk skenario lupa passphrase / ganti perangkat, klien dapat membuat
+**recovery blob** yang membungkus `master_secret` di bawah KDF dari
+mnemonic 12 kata (BIP-39-style, checksum 4-bit):
+
+```
+kek_rec       = KDF(mnemonic, salt_rec, params)    // Argon2id default
+wrapped_key   = nonce(12) || AES-256-GCM(kek_rec, nonce,
+                  master_secret, AAD="fbqenc-recovery-v1")
+blob          = { v:1, kdf, kdfId, params, salt, verifier, wrappedKey }
+```
+
+- Blob disimpan server-side per user (kolom `users.encryption_recovery`),
+  diupdate atomik — server tidak pernah melihat mnemonic atau master secret.
+- Unlock via recovery: mnemonic → `kek_rec` → verifikasi `verifier` → unwrap
+  `master_secret` → import sebagai wrap key. Passphrase tidak dibutuhkan.
+- Mnemonic hanya ditampilkan sekali saat setup; yang "hilang" hanyalah
+  passphrase — recovery code adalah satu-satunya jalan masuk.
+
 ## 5. Algoritma ringkas
 
 | Peran | Algoritma |

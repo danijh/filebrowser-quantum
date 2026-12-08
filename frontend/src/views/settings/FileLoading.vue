@@ -94,6 +94,30 @@
           @change="importMasterKey"
         />
       </div>
+      <div class="item encryption-key-actions">
+        <p class="encryption-key-hint">{{ $t("encryption.recoveryStatusHint") }}</p>
+        <p class="encryption-key-hint">
+          {{ hasRecoveryCode ? $t("encryption.recoveryEnabled") : $t("encryption.recoveryDisabled") }}
+        </p>
+        <div class="preview-buttons">
+          <button
+            type="button"
+            class="button button--flat"
+            :disabled="!hasMasterKey"
+            @click="setupRecoveryCode"
+          >
+            {{ hasRecoveryCode ? $t("encryption.recoveryRegenerate") : $t("encryption.recoverySetup") }}
+          </button>
+          <button
+            v-if="hasRecoveryCode"
+            type="button"
+            class="button button--flat"
+            @click="removeRecoveryCode"
+          >
+            {{ $t("encryption.recoveryRemove") }}
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -105,12 +129,19 @@ import { state, mutations } from "@/store";
 import ToggleSwitch from "@/components/settings/ToggleSwitch.vue";
 import {
   clearUnlockedKey,
+  deleteMasterKeyCrypto,
+  ensureMasterKey,
   loadMasterEnvelope,
   masterKeyFileName,
+  offerRecoverySetup,
   parseMasterKeyFile,
   saveMasterEnvelope,
   serializeMasterKeyFile,
 } from "@/utils/crypto/masterKey";
+import {
+  deleteRecoveryBlob,
+  getRecoveryBlob,
+} from "@/api/encryption.js";
 
 export default {
   name: "fileLoading",
@@ -123,6 +154,7 @@ export default {
     return {
       localuser: { fileLoading: { clearAll: false } },
       hasMasterKey: false,
+      hasRecoveryCode: false,
     };
   },
   computed: {
@@ -136,6 +168,7 @@ export default {
   mounted() {
     this.localuser = JSON.parse(JSON.stringify(state.user));
     this.refreshMasterKeyState();
+    this.refreshRecoveryState();
     if (!this.localuser.fileLoading) {
       this.localuser.fileLoading = {};
     }
@@ -197,6 +230,7 @@ export default {
           return;
         }
         clearUnlockedKey(scope);
+        await deleteMasterKeyCrypto(scope);
         await this.refreshMasterKeyState();
         notify.showSuccessToast(this.$t("encryption.keyImported"));
       } catch (e) {
@@ -206,6 +240,40 @@ export default {
             : this.$t("encryption.invalidKeyFile"),
         );
       }
+    },
+    async refreshRecoveryState() {
+      try {
+        this.hasRecoveryCode = !!(await getRecoveryBlob());
+      } catch {
+        this.hasRecoveryCode = false;
+      }
+    },
+    async setupRecoveryCode() {
+      const scope = this.masterKeyScope();
+      try {
+        // Unlocks (or creates) the master key — may prompt for passphrase.
+        const kek = await ensureMasterKey(scope);
+        const ok = await offerRecoverySetup(scope, kek);
+        if (ok) {
+          notify.showSuccessToast(this.$t("encryption.recoverySetupDone"));
+        }
+        await this.refreshRecoveryState();
+      } catch (e) {
+        notify.showErrorToast(
+          e instanceof Error && e.message ? e.message : String(e),
+        );
+      }
+    },
+    async removeRecoveryCode() {
+      try {
+        await deleteRecoveryBlob();
+        notify.showSuccessToast(this.$t("encryption.recoveryRemoved"));
+      } catch (e) {
+        notify.showErrorToast(
+          e instanceof Error && e.message ? e.message : String(e),
+        );
+      }
+      await this.refreshRecoveryState();
     },
   },
 };

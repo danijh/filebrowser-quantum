@@ -2,7 +2,17 @@
   <div class="card-content">
     <p v-if="hintKey" class="mk-hint">{{ $t(hintKey) }}</p>
     <div v-if="localError" class="form-invalid">{{ localError }}</div>
-    <div class="form-flex-group">
+    <div v-if="useRecovery" class="form-flex-group">
+      <textarea
+        class="input"
+        v-focus
+        rows="4"
+        autocomplete="off"
+        :placeholder="$t('encryption.recoveryCodePlaceholder')"
+        v-model="recoveryWords"
+      ></textarea>
+    </div>
+    <div v-else class="form-flex-group">
       <input
         class="input"
         v-focus
@@ -22,6 +32,22 @@
         @keyup.enter="canSubmit && submit()"
       />
     </div>
+    <button
+      v-if="!isNew && !useRecovery"
+      class="button button--flat mk-recovery-link"
+      type="button"
+      @click="mode = 'recovery'"
+    >
+      {{ $t("encryption.useRecoveryCode") }}
+    </button>
+    <button
+      v-if="useRecovery"
+      class="button button--flat mk-recovery-link"
+      type="button"
+      @click="mode = 'passphrase'; recoveryWords = ''"
+    >
+      {{ $t("encryption.usePassphraseInstead") }}
+    </button>
   </div>
 
   <div class="card-actions">
@@ -52,17 +78,26 @@ export default {
     return {
       passphrase: "",
       passphraseConfirm: "",
+      mode: "passphrase",
+      recoveryWords: "",
       localError: this.wrongAttempt ? this.$t("encryption.wrongPassphrase") : "",
     };
   },
   computed: {
+    useRecovery() {
+      return !this.isNew && this.mode === "recovery";
+    },
     hintKey() {
+      if (this.useRecovery) return "encryption.recoveryCodeHint";
       if (this.kind === "share") return "encryption.shareKeyUnlockHint";
       return this.isNew
         ? "encryption.masterKeyNewHint"
         : "encryption.masterKeyUnlockHint";
     },
     canSubmit() {
+      if (this.useRecovery) {
+        return this.recoveryWords.trim().split(/\s+/).length >= 12;
+      }
       if (this.passphrase.length < 8) return false;
       if (this.isNew && this.passphrase !== this.passphraseConfirm) return false;
       return true;
@@ -70,6 +105,12 @@ export default {
   },
   methods: {
     submit() {
+      if (this.useRecovery) {
+        if (!this.canSubmit) return;
+        mutations.closeTopPrompt(undefined, { skipCancel: true });
+        this.submitCallback({ recoveryWords: this.recoveryWords });
+        return;
+      }
       if (!this.canSubmit) {
         if (this.isNew && this.passphrase !== this.passphraseConfirm) {
           this.localError = this.$t("encryption.passphraseMismatch");
@@ -89,5 +130,14 @@ export default {
 .mk-hint {
   margin-bottom: 1em;
   color: var(--textSecondary, inherit);
+}
+.mk-recovery-link {
+  margin-top: 0.75em;
+  padding-left: 0;
+}
+textarea.input {
+  width: 100%;
+  font-family: monospace;
+  resize: vertical;
 }
 </style>

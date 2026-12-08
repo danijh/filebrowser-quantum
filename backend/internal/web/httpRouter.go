@@ -30,6 +30,11 @@ func configureHTTPRouter(router, api, publicRoutes, publicApi *http.ServeMux) {
 	api.HandleFunc("PATCH /users", withUser(userPatchHandler))
 	api.HandleFunc("PATCH /users/pinned-items", withUser(userPatchPinnedItemsHandler))
 	api.HandleFunc("DELETE /users", withSelfOrAdmin(userDeleteHandler))
+
+	// Encryption recovery (FBQENC) - self-service, per-user blob
+	api.HandleFunc("GET /encryption/recovery", withUser(encryptionRecoveryGetHandler))
+	api.HandleFunc("PUT /encryption/recovery", withUser(encryptionRecoveryPutHandler))
+	api.HandleFunc("DELETE /encryption/recovery", withUser(encryptionRecoveryDeleteHandler))
 	publicApi.HandleFunc("GET /users", withUser(userGetHandler))
 
 	// ========================================

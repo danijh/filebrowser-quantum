@@ -6,7 +6,7 @@ import (
 )
 
 // currentSchemaVersion is the SQLite schema marker for this codebase.
-const currentSchemaVersion = 4
+const currentSchemaVersion = 5
 
 // Schema creates all tables for the SQLite database
 func createSchema(db *sql.DB) error {
@@ -24,7 +24,8 @@ func createSchema(db *sql.DB) error {
 		perm_api INTEGER NOT NULL DEFAULT 0,
 		perm_admin INTEGER NOT NULL DEFAULT 0,
 		perm_realtime INTEGER NOT NULL DEFAULT 0,
-		user_data TEXT NOT NULL
+		user_data TEXT NOT NULL,
+		encryption_recovery TEXT
 	);
 	CREATE INDEX IF NOT EXISTS idx_users_admin ON users(perm_admin);
 	CREATE INDEX IF NOT EXISTS idx_users_api ON users(perm_api);
@@ -220,6 +221,10 @@ func runMigrations(db *sql.DB, fromVersion int) error {
 			if err := addHashedTokenExpiryColumn(db); err != nil {
 				return err
 			}
+		case 5:
+			if err := addEncryptionRecoveryColumn(db); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("unknown schema version: %d", v)
 		}
@@ -305,6 +310,23 @@ func addHashedTokenExpiryColumn(db *sql.DB) error {
 	}
 	if _, err := db.Exec(`ALTER TABLE hashed_tokens ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0`); err != nil {
 		return fmt.Errorf("failed to add hashed_tokens.expires_at: %w", err)
+	}
+	return nil
+}
+
+// addEncryptionRecoveryColumn adds the encryption_recovery column holding the
+// client-side FBQENC recovery blob (ciphertext only; the recovery secret never
+// leaves the client).
+func addEncryptionRecoveryColumn(db *sql.DB) error {
+	hasColumn, err := tableHasColumn(db, "users", "encryption_recovery")
+	if err != nil {
+		return err
+	}
+	if hasColumn {
+		return nil
+	}
+	if _, err := db.Exec(`ALTER TABLE users ADD COLUMN encryption_recovery TEXT`); err != nil {
+		return fmt.Errorf("failed to add users.encryption_recovery: %w", err)
 	}
 	return nil
 }

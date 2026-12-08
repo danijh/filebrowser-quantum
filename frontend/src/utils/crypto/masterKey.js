@@ -14,6 +14,11 @@ import {
   PBKDF2_ITERATIONS,
   unwrapFileKey,
 } from "./fbqenc.js";
+import { generateMnemonic, parseMnemonic } from "./mnemonic.js";
+import {
+  getRecoveryBlob,
+  putRecoveryBlob,
+} from "@/api/encryption.js";
 
 const encoder = new TextEncoder();
 
@@ -46,7 +51,7 @@ export const ARGON2ID_PARAMS = Object.freeze({
   parallelism: 1,
 });
 
-async function deriveKekPbkdf2(passphrase, salt, iterations) {
+async function deriveKekPbkdf2(passphrase, salt, iterations, extractable = false) {
   const baseKey = await globalThis.crypto.subtle.importKey(
     "raw",
     encoder.encode(passphrase),
@@ -58,12 +63,12 @@ async function deriveKekPbkdf2(passphrase, salt, iterations) {
     { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
     baseKey,
     { name: "AES-GCM", length: 256 },
-    false, // non-extractable
+    extractable,
     ["encrypt", "decrypt"],
   );
 }
 
-async function deriveKekArgon2id(passphrase, salt, params) {
+async function deriveKekArgon2id(passphrase, salt, params, extractable = false) {
   // Lazy import keeps the wasm chunk out of the initial bundle.
   const { argon2id } = await import("hash-wasm");
   const raw = await argon2id({
@@ -79,28 +84,34 @@ async function deriveKekArgon2id(passphrase, salt, params) {
     "raw",
     raw,
     { name: "AES-GCM", length: 256 },
-    false, // non-extractable
+    extractable,
     ["encrypt", "decrypt"],
   );
 }
 
 // `params` mirrors the JSON envelope fields: kdfId + kdf params + salt.
-async function deriveKek(passphrase, params) {
+async function deriveKek(passphrase, params, extractable = false) {
   const salt =
     params.salt instanceof Uint8Array
       ? params.salt
       : b64decode(params.salt);
   if (params.kdfId === KDF_ID_ARGON2ID) {
-    return deriveKekArgon2id(passphrase, salt, {
-      memoryKiB: params.memoryKiB ?? ARGON2ID_PARAMS.memoryKiB,
-      iterations: params.iterations ?? ARGON2ID_PARAMS.iterations,
-      parallelism: params.parallelism ?? ARGON2ID_PARAMS.parallelism,
-    });
+    return deriveKekArgon2id(
+      passphrase,
+      salt,
+      {
+        memoryKiB: params.memoryKiB ?? ARGON2ID_PARAMS.memoryKiB,
+        iterations: params.iterations ?? ARGON2ID_PARAMS.iterations,
+        parallelism: params.parallelism ?? ARGON2ID_PARAMS.parallelism,
+      },
+      extractable,
+    );
   }
   return deriveKekPbkdf2(
     passphrase,
     salt,
     params.iterations || PBKDF2_ITERATIONS,
+    extractable,
   );
 }
 
@@ -139,8 +150,48 @@ async function checkVerifier(kek, verifierBytes) {
   }
 }
 
+// Envelope v2 wraps a random 256-bit master secret under the passphrase KEK,
+// so the passphrase can be changed/reset without re-encrypting files, and a
+// recovery blob can wrap the same secret independently.
+const ENVELOPE_V2_AAD = encoder.encode("fbqenc-envelope-v2");
+
+async function wrapMasterSecret(kekPass, masterBytes) {
+  const nonce = globalThis.crypto.getRandomValues(new Uint8Array(NONCE_SIZE));
+  const ct = await globalThis.crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: nonce, tagLength: 128, additionalData: ENVELOPE_V2_AAD },
+    kekPass,
+    masterBytes,
+  );
+  return { nonce: b64encode(nonce), ct: b64encode(new Uint8Array(ct)) };
+}
+
+async function unwrapMasterSecret(kekPass, wrappedKey) {
+  const nonce = b64decode(wrappedKey.nonce);
+  const ct = b64decode(wrappedKey.ct);
+  const pt = await globalThis.crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: nonce, tagLength: 128, additionalData: ENVELOPE_V2_AAD },
+    kekPass,
+    ct,
+  );
+  return new Uint8Array(pt);
+}
+
+async function importMasterKey(rawBytes) {
+  // Extractable so the recovery flow can export the raw secret and wrap it
+  // under the recovery KEK; file operations only need encrypt/decrypt.
+  return globalThis.crypto.subtle.importKey(
+    "raw",
+    rawBytes,
+    { name: "AES-GCM", length: 256 },
+    true,
+    ["encrypt", "decrypt"],
+  );
+}
+
 // Creates a new master-key envelope for `passphrase` and returns
 // { envelope, kek }. The envelope is safe to persist; kek stays in memory.
+// v2 envelopes wrap a random master secret; v1 envelopes (KEK = KDF output
+// directly) are still produced never — unlockMasterKey keeps v1 read support.
 export async function createMasterKey(passphrase) {
   assertCrypto();
   if (typeof passphrase !== "string" || passphrase.length < 8) {
@@ -152,10 +203,12 @@ export async function createMasterKey(passphrase) {
     salt,
     ...ARGON2ID_PARAMS,
   };
-  const kek = await deriveKek(passphrase, params);
-  const verifier = await makeVerifier(kek);
+  const kekPass = await deriveKek(passphrase, params);
+  const verifier = await makeVerifier(kekPass);
+  const masterBytes = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  const wrappedKey = await wrapMasterSecret(kekPass, masterBytes);
   const envelope = {
-    v: 1,
+    v: 2,
     kdf: "Argon2id",
     kdfId: KDF_ID_ARGON2ID,
     memoryKiB: ARGON2ID_PARAMS.memoryKiB,
@@ -163,11 +216,14 @@ export async function createMasterKey(passphrase) {
     parallelism: ARGON2ID_PARAMS.parallelism,
     salt: b64encode(salt),
     verifier: b64encode(verifier),
+    wrappedKey,
   };
+  const kek = await importMasterKey(masterBytes);
   return { envelope, kek };
 }
 
-// Unlocks an envelope with `passphrase`; returns the non-extractable KEK.
+// Unlocks an envelope with `passphrase`; returns the file-wrap CryptoKey.
+// v2: unwraps the random master secret. v1: the passphrase KEK is the wrap key.
 // Throws FbqencError('auth') on wrong passphrase.
 export async function unlockMasterKey(passphrase, envelope) {
   assertCrypto();
@@ -177,7 +233,16 @@ export async function unlockMasterKey(passphrase, envelope) {
   ) {
     throw new FbqencError("Format envelope master key tidak didukung", "unsupported");
   }
-  const kek = await deriveKek(passphrase, envelope);
+  if (envelope.v === 2) {
+    const kekPass = await deriveKek(passphrase, envelope);
+    const verifier = b64decode(envelope.verifier);
+    await checkVerifier(kekPass, verifier);
+    const masterBytes = await unwrapMasterSecret(kekPass, envelope.wrappedKey);
+    return importMasterKey(masterBytes);
+  }
+  // v1 legacy: KEK derived from passphrase wraps file keys directly.
+  // Extractable so the recovery flow can export it later.
+  const kek = await deriveKek(passphrase, envelope, true);
   const verifier = b64decode(envelope.verifier);
   await checkVerifier(kek, verifier);
   return kek;
@@ -259,6 +324,50 @@ export async function deleteMasterEnvelope(scope) {
   }
 }
 
+// ---------- unlocked CryptoKey persistence ----------
+//
+// The unlocked file-wrap CryptoKey is stored in IndexedDB (structured clone
+// keeps it non-extractable to page JS via subtle.exportKey only if created
+// non-extractable — ours is extractable for the recovery flow, so treat this
+// store as "remember this device"). Presence means this browser/profile can
+// encrypt/decrypt without re-entering the passphrase; a new device still
+// needs the passphrase or the recovery code.
+
+const kekIdbKey = (scope) => `kek:${scope}`;
+
+export async function saveMasterKeyCrypto(scope, kek) {
+  try {
+    await idbPut(kekIdbKey(scope), kek);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadMasterKeyCrypto(scope) {
+  try {
+    const value = await idbGet(kekIdbKey(scope));
+    return value instanceof CryptoKey ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteMasterKeyCrypto(scope) {
+  try {
+    const db = await dbReady();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).delete(kekIdbKey(scope));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------- in-memory unlocked KEK cache ----------
 
 const unlockedKeys = new Map(); // scope -> CryptoKey (non-extractable)
@@ -303,6 +412,7 @@ export function serializeMasterKeyFile(scope, envelope) {
       parallelism: envelope.parallelism,
       salt: envelope.salt,
       verifier: envelope.verifier,
+      wrappedKey: envelope.wrappedKey,
     },
     null,
     2,
@@ -327,7 +437,7 @@ export function parseMasterKeyFile(text) {
     throw new FbqencError("File master key tidak dikenal", "corrupt");
   }
   const envelope = {
-    v: 1,
+    v: data.wrappedKey ? 2 : 1,
     kdf: data.kdf || "PBKDF2-SHA256",
     kdfId: data.kdfId,
     iterations: data.iterations,
@@ -335,6 +445,7 @@ export function parseMasterKeyFile(text) {
     parallelism: data.parallelism,
     salt: data.salt,
     verifier: data.verifier,
+    wrappedKey: data.wrappedKey,
   };
   // Validate base64 fields decode to sane sizes.
   try {
@@ -438,6 +549,146 @@ export async function ensureShareKey(encShare) {
   throw new FbqencError("Passphrase share salah", "auth");
 }
 
+// ---------- recovery blob (server-side, per user) ----------
+//
+// The recovery blob wraps the raw master secret under a KEK derived from a
+// mnemonic (BIP-39-style, 12 words). It is stored on the server via
+// /api/encryption/recovery — ciphertext only, useless without the mnemonic.
+// See ENCRYPTION_FORMAT.md §4.3.
+
+const RECOVERY_AAD = encoder.encode("fbqenc-recovery-v1");
+
+async function exportMasterBytes(kek) {
+  return new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", kek));
+}
+
+// Wraps `masterBytes` under a KEK derived from `mnemonic` (normalized string).
+export async function createRecoveryBlob(masterBytes, mnemonic) {
+  assertCrypto();
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const params = {
+    kdfId: KDF_ID_ARGON2ID,
+    salt,
+    ...ARGON2ID_PARAMS,
+  };
+  const kekRec = await deriveKek(mnemonic, params);
+  const verifier = await makeVerifier(kekRec);
+  const nonce = globalThis.crypto.getRandomValues(new Uint8Array(NONCE_SIZE));
+  const ct = await globalThis.crypto.subtle.encrypt(
+    {
+      name: "AES-GCM",
+      iv: nonce,
+      tagLength: 128,
+      additionalData: RECOVERY_AAD,
+    },
+    kekRec,
+    masterBytes,
+  );
+  return {
+    v: 1,
+    kdf: "Argon2id",
+    kdfId: KDF_ID_ARGON2ID,
+    memoryKiB: ARGON2ID_PARAMS.memoryKiB,
+    iterations: ARGON2ID_PARAMS.iterations,
+    parallelism: ARGON2ID_PARAMS.parallelism,
+    salt: b64encode(salt),
+    verifier: b64encode(verifier),
+    wrappedKey: { nonce: b64encode(nonce), ct: b64encode(new Uint8Array(ct)) },
+  };
+}
+
+// Unwraps the recovery blob with `mnemonic`; returns the file-wrap CryptoKey.
+// Throws FbqencError('auth') on wrong mnemonic.
+export async function unwrapRecoveryBlob(mnemonic, blob) {
+  assertCrypto();
+  if (
+    !blob ||
+    blob.v !== 1 ||
+    (blob.kdfId !== KDF_ID_ARGON2ID && blob.kdfId !== KDF_ID_PBKDF2) ||
+    typeof blob.salt !== "string" ||
+    typeof blob.verifier !== "string" ||
+    !blob.wrappedKey ||
+    typeof blob.wrappedKey.nonce !== "string" ||
+    typeof blob.wrappedKey.ct !== "string"
+  ) {
+    throw new FbqencError("Format recovery blob tidak didukung", "unsupported");
+  }
+  const kekRec = await deriveKek(mnemonic, blob);
+  await checkVerifier(kekRec, b64decode(blob.verifier));
+  const nonce = b64decode(blob.wrappedKey.nonce);
+  const ct = b64decode(blob.wrappedKey.ct);
+  let masterBytes;
+  try {
+    masterBytes = await globalThis.crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: nonce,
+        tagLength: 128,
+        additionalData: RECOVERY_AAD,
+      },
+      kekRec,
+      ct,
+    );
+  } catch {
+    throw new FbqencError("Recovery code salah", "auth");
+  }
+  return importMasterKey(new Uint8Array(masterBytes));
+}
+
+// Unlocks the master key using the recovery code: fetches the server blob,
+// validates the mnemonic checksum, unwraps, and caches the CryptoKey.
+async function unlockWithRecoveryCode(scope, words) {
+  let normalized;
+  try {
+    normalized = await parseMnemonic(words);
+  } catch {
+    throw new FbqencError("Format recovery code tidak valid", "auth");
+  }
+  const blob = await getRecoveryBlob();
+  if (!blob) {
+    throw new FbqencError(
+      "Recovery code belum diatur untuk akun ini",
+      "auth",
+    );
+  }
+  try {
+    return await unwrapRecoveryBlob(normalized, blob);
+  } catch (err) {
+    if (err instanceof FbqencError) throw err;
+    throw new FbqencError("Recovery code salah", "auth");
+  }
+}
+
+// ---------- recovery setup prompt ----------
+
+// The UI registers a prompter that displays a freshly generated mnemonic and
+// asks the user to confirm they stored it. Resolves { words } or null.
+let recoveryPrompter = null;
+export function setRecoveryPrompter(fn) {
+  recoveryPrompter = fn;
+}
+
+/**
+ * Generates a recovery mnemonic, asks the user to confirm via the registered
+ * prompter, wraps the current master key, and stores the blob server-side.
+ * No-op when the prompter is absent or the user cancels. Never throws.
+ */
+export async function offerRecoverySetup(scope, kek) {
+  if (!recoveryPrompter || !kek) return false;
+  try {
+    const words = await generateMnemonic();
+    const result = await recoveryPrompter({ scope, words });
+    if (!result || result.skip) return false;
+    const normalized = await parseMnemonic(result.words || words);
+    const masterBytes = await exportMasterBytes(kek);
+    const blob = await createRecoveryBlob(masterBytes, normalized);
+    await putRecoveryBlob(blob);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------- unlock flow ----------
 
 // The UI registers a passphrase prompt here (see prompts/). It must resolve
@@ -456,6 +707,14 @@ export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
   const cached = getUnlockedKey(scope);
   if (cached) return cached;
 
+  // Unlocked key persisted in IndexedDB — this device stays unlocked without
+  // re-asking the passphrase (or recovery code).
+  const persisted = await loadMasterKeyCrypto(scope);
+  if (persisted) {
+    cacheUnlockedKey(scope, persisted);
+    return persisted;
+  }
+
   let envelope = await loadMasterEnvelope(scope);
   if (!envelope && !createIfMissing) {
     throw new FbqencError("Master key belum diatur untuk user ini", "auth");
@@ -470,10 +729,17 @@ export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
       isNew: !envelope,
       attempt,
     });
-    if (!result || typeof result.passphrase !== "string") {
+    if (!result || (typeof result.passphrase !== "string" && !result.recoveryWords)) {
       throw new FbqencError("Dibatalkan pengguna", "auth");
     }
     try {
+      // Recovery-code path: mnemonic unwraps the server blob directly.
+      if (result.recoveryWords) {
+        const kek = await unlockWithRecoveryCode(scope, result.recoveryWords);
+        cacheUnlockedKey(scope, kek);
+        await saveMasterKeyCrypto(scope, kek);
+        return kek;
+      }
       if (!envelope) {
         const created = await createMasterKey(result.passphrase);
         envelope = created.envelope;
@@ -482,10 +748,14 @@ export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
           // Envelope only lives in memory for this session.
         }
         cacheUnlockedKey(scope, created.kek);
+        await saveMasterKeyCrypto(scope, created.kek);
+        // Offer recovery-code setup once; never blocks the upload.
+        await offerRecoverySetup(scope, created.kek);
         return created.kek;
       }
       const kek = await unlockMasterKey(result.passphrase, envelope);
       cacheUnlockedKey(scope, kek);
+      await saveMasterKeyCrypto(scope, kek);
       return kek;
     } catch (err) {
       if (err instanceof FbqencError && err.code === "auth" && attempt < 2) {
