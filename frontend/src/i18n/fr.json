@@ -131,10 +131,10 @@
     "pl": "Polski",
     "pt": "Português",
     "ptBR": "Português (Brasil)",
-    "ro": "Română",
+    "ro": "Romanian",
     "ru": "Русский",
     "sk": "Slovenčina",
-    "svSE": "Svenska (Sverige)",
+    "svSE": "Swedish (Sweden)",
     "tr": "Türkçe",
     "ua": "Українська",
     "zhCN": "中文 (简体)",
@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "Quota de stockage dépassé"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "Crypté",
+    "encryptUploads": "Chiffrer les fichiers téléchargés",
+    "encryptUploadsDescription": "Chiffrer les fichiers côté client avant leur envoi (FBQENC). Le serveur ne stocke que le texte chiffré.",
+    "masterKeyNewHint": "Créez une phrase secrète principale pour le chiffrement des fichiers côté client. Elle ne peut pas être récupérée : conservez-la en lieu sûr.",
+    "masterKeyUnlockHint": "Saisissez votre phrase de passe principale pour déchiffrer ce fichier.",
+    "passphrase": "phrase de passe",
+    "passphraseConfirm": "Confirmer la phrase de passe",
+    "passphraseMismatch": "Les phrases de passe ne correspondent pas",
+    "passphraseTooShort": "La phrase de passe doit comporter au moins 8 caractères",
+    "wrongPassphrase": "Mot de passe incorrect",
+    "masterKeyTitle": "Chiffrement",
+    "previewDecryptFailed": "Impossible de déchiffrer ce fichier pour l'aperçu",
+    "previewTruncated": "Aperçu tronqué — téléchargez le fichier pour accéder à l'intégralité du contenu.",
+    "masterKeyExportHint": "Exportez votre enveloppe de clé de chiffrement pour déverrouiller les fichiers chiffrés sur un autre navigateur ou un autre appareil. Elle reste protégée par votre phrase de passe.",
+    "exportKey": "Clé d'exportation",
+    "importKey": "Clé d'importation",
+    "keyExported": "Clé passe-partout exportée",
+    "keyImported": "Clé passe-partout importée",
+    "keyImportFailed": "Impossible d'enregistrer la clé principale importée",
+    "noMasterKey": "Aucune clé principale trouvée — cryptez d'abord un fichier",
+    "invalidKeyFile": "Fichier de clé principale non valide",
+    "sharePassphrase": "Partager la phrase de passe de déchiffrement (facultatif)",
+    "sharePassphraseHint": "Si cette option est activée, les destinataires devront saisir cette phrase de passe pour déchiffrer le fichier. Laissez ce champ vide pour partager le conteneur chiffré tel quel.",
+    "shareKeyUnlockHint": "Saisissez le mot de passe du partage pour déchiffrer ce fichier.",
+    "editorNotice": "Ce fichier est chiffré : vos modifications seront à nouveau chiffrées lors de l'enregistrement."
   }
 }

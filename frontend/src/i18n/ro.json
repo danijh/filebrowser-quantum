@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "S-a depășit cota de stocare"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "Criptat",
+    "encryptUploads": "Criptarea fișierelor încărcate",
+    "encryptUploadsDescription": "Criptați fișierele pe partea clientului înainte de încărcare (FBQENC). Serverul stochează doar textul criptat.",
+    "masterKeyNewHint": "Creați o frază de acces principală pentru criptarea fișierelor pe partea clientului. Aceasta nu poate fi recuperată — păstrați-o într-un loc sigur.",
+    "masterKeyUnlockHint": "Introduceți fraza de acces principală pentru a decripta acest fișier.",
+    "passphrase": "Frază de acces",
+    "passphraseConfirm": "Confirmă fraza de acces",
+    "passphraseMismatch": "Frazele de acces nu se potrivesc",
+    "passphraseTooShort": "Fraza de acces trebuie să conțină cel puțin 8 caractere",
+    "wrongPassphrase": "Parolă incorectă",
+    "masterKeyTitle": "Criptare",
+    "previewDecryptFailed": "Nu s-a putut decripta acest fișier pentru previzualizare",
+    "previewTruncated": "Previzualizare trunchiată — descărcați fișierul pentru a vedea conținutul complet.",
+    "masterKeyExportHint": "Exportați pachetul cu cheia de criptare pentru a debloca fișierele criptate într-un alt browser sau pe un alt dispozitiv. Acesta rămâne protejat în continuare de fraza dvs. de acces.",
+    "exportKey": "Cheie de export",
+    "importKey": "Cheie de import",
+    "keyExported": "Cheia-maestru a fost exportată",
+    "keyImported": "Cheie-maestru importată",
+    "keyImportFailed": "Nu s-a putut salva cheia principală importată",
+    "noMasterKey": "Nu s-a găsit nicio cheie principală — criptați mai întâi un fișier",
+    "invalidKeyFile": "Fișierul cu cheia principală este nevalid",
+    "sharePassphrase": "Partajați fraza de parolă pentru decriptare (opțional)",
+    "sharePassphraseHint": "Dacă este setată, destinatarii trebuie să introducă această frază de acces pentru a decripta fișierul. Lăsați câmpul gol pentru a partaja containerul criptat în format brut.",
+    "shareKeyUnlockHint": "Introduceți fraza de acces pentru a decripta acest fișier.",
+    "editorNotice": "Acest fișier este criptat — modificările tale vor fi criptate din nou la salvare."
   }
 }

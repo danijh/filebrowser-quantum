@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "Quota de armazenamento excedida"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "Criptografado",
+    "encryptUploads": "Criptografar uploads",
+    "encryptUploadsDescription": "Criptografar arquivos no lado do cliente antes do envio (FBQENC). O servidor armazena apenas o texto cifrado.",
+    "masterKeyNewHint": "Crie uma senha-mestra para a criptografia de arquivos no lado do cliente. Ela não pode ser recuperada — guarde-a em um local seguro.",
+    "masterKeyUnlockHint": "Digite sua senha mestra para descriptografar este arquivo.",
+    "passphrase": "Senha",
+    "passphraseConfirm": "Confirmar senha",
+    "passphraseMismatch": "As senhas não coincidem",
+    "passphraseTooShort": "A senha deve ter pelo menos 8 caracteres",
+    "wrongPassphrase": "Senha incorreta",
+    "masterKeyTitle": "Criptografia",
+    "previewDecryptFailed": "Não foi possível descriptografar este arquivo para visualização",
+    "previewTruncated": "Pré-visualização truncada — baixe o arquivo para ver o conteúdo completo.",
+    "masterKeyExportHint": "Exporte seu envelope de chave de criptografia para desbloquear arquivos criptografados em outro navegador ou dispositivo. Ele continua protegido pela sua senha.",
+    "exportKey": "Chave de exportação",
+    "importKey": "Chave de importação",
+    "keyExported": "Chave-mestra exportada",
+    "keyImported": "Chave-mestra importada",
+    "keyImportFailed": "Não foi possível salvar a chave mestra importada",
+    "noMasterKey": "Não foi encontrada nenhuma chave mestra — criptografe um arquivo primeiro",
+    "invalidKeyFile": "Arquivo de chave mestra inválido",
+    "sharePassphrase": "Compartilhar senha de descriptografia (opcional)",
+    "sharePassphraseHint": "Se definida, os destinatários deverão digitar essa senha para descriptografar o arquivo. Deixe em branco para compartilhar o contêiner criptografado sem processamento.",
+    "shareKeyUnlockHint": "Digite a senha de compartilhamento para descriptografar este arquivo.",
+    "editorNotice": "Este arquivo está criptografado — suas alterações serão criptografadas novamente ao salvar."
   }
 }

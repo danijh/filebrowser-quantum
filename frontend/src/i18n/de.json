@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "Speicherkontingent überschritten"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "Verschlüsselt",
+    "encryptUploads": "Uploads verschlüsseln",
+    "encryptUploadsDescription": "Dateien vor dem Hochladen clientseitig verschlüsseln (FBQENC). Der Server speichert ausschließlich Chiffretext.",
+    "masterKeyNewHint": "Legen Sie eine Master-Passphrase für die clientseitige Dateiverschlüsselung fest. Diese kann nicht wiederhergestellt werden – bewahren Sie sie daher sicher auf.",
+    "masterKeyUnlockHint": "Geben Sie Ihre Master-Passphrase ein, um diese Datei zu entschlüsseln.",
+    "passphrase": "Passphrase",
+    "passphraseConfirm": "Passphrase bestätigen",
+    "passphraseMismatch": "Die Passphrasen stimmen nicht überein",
+    "passphraseTooShort": "Die Passphrase muss mindestens 8 Zeichen lang sein.",
+    "wrongPassphrase": "Falsche Passphrase",
+    "masterKeyTitle": "Verschlüsselung",
+    "previewDecryptFailed": "Diese Datei konnte zur Vorschau nicht entschlüsselt werden",
+    "previewTruncated": "Vorschau gekürzt – laden Sie die Datei herunter, um den vollständigen Inhalt anzuzeigen.",
+    "masterKeyExportHint": "Exportieren Sie Ihren Verschlüsselungsschlüssel-Umschlag, um verschlüsselte Dateien in einem anderen Browser oder auf einem anderen Gerät zu entsperren. Er ist weiterhin durch Ihre Passphrase geschützt.",
+    "exportKey": "Schlüssel exportieren",
+    "importKey": "Schlüssel importieren",
+    "keyExported": "Hauptschlüssel exportiert",
+    "keyImported": "Hauptschlüssel importiert",
+    "keyImportFailed": "Der importierte Hauptschlüssel konnte nicht gespeichert werden",
+    "noMasterKey": "Es wurde kein Hauptschlüssel gefunden – verschlüsseln Sie zunächst eine Datei",
+    "invalidKeyFile": "Ungültige Hauptschlüsseldatei",
+    "sharePassphrase": "Passwort für die Entschlüsselung freigeben (optional)",
+    "sharePassphraseHint": "Wenn diese Option aktiviert ist, müssen Empfänger diese Passphrase eingeben, um die Datei zu entschlüsseln. Lassen Sie das Feld leer, um den verschlüsselten Container im Rohformat freizugeben.",
+    "shareKeyUnlockHint": "Geben Sie die Freigabe-Passphrase ein, um diese Datei zu entschlüsseln.",
+    "editorNotice": "Diese Datei ist verschlüsselt – Ihre Änderungen werden beim Speichern erneut verschlüsselt."
   }
 }

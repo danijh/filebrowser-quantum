@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "ストレージの割り当て上限を超えました"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "暗号化済み",
+    "encryptUploads": "アップロードデータの暗号化",
+    "encryptUploadsDescription": "アップロード前にクライアント側でファイルを暗号化します（FBQENC）。サーバーには暗号文のみが保存されます。",
+    "masterKeyNewHint": "クライアント側のファイル暗号化用にマスターパスフレーズを作成してください。このパスフレーズは復元できませんので、安全に保管してください。",
+    "masterKeyUnlockHint": "このファイルの暗号を解読するには、マスターパスフレーズを入力してください。",
+    "passphrase": "パスフレーズ",
+    "passphraseConfirm": "パスフレーズを確認してください",
+    "passphraseMismatch": "パスフレーズが一致しません",
+    "passphraseTooShort": "パスフレーズは8文字以上である必要があります",
+    "wrongPassphrase": "パスフレーズが間違っています",
+    "masterKeyTitle": "暗号化",
+    "previewDecryptFailed": "このファイルはプレビュー用に復号できませんでした",
+    "previewTruncated": "プレビューは一部のみ表示されています。全文をご覧になるには、ファイルをダウンロードしてください。",
+    "masterKeyExportHint": "暗号化キーのエンベロープをエクスポートして、別のブラウザやデバイスで暗号化されたファイルのロックを解除してください。このエンベロープは、引き続きパスフレーズによって保護されています。",
+    "exportKey": "エクスポートキー",
+    "importKey": "インポートキー",
+    "keyExported": "マスターキーのエクスポートが完了しました",
+    "keyImported": "マスターキーのインポートが完了しました",
+    "keyImportFailed": "インポートされたマスターキーを保存できませんでした",
+    "noMasterKey": "マスターキーが見つかりません — まずファイルを暗号化してください",
+    "invalidKeyFile": "マスターキーファイルが無効です",
+    "sharePassphrase": "復号用パスフレーズの共有（任意）",
+    "sharePassphraseHint": "この設定を行うと、受信者はファイルの復号化にこのパスフレーズを入力する必要があります。空のままにすると、暗号化されたコンテナをそのまま共有することになります。",
+    "shareKeyUnlockHint": "このファイルを復号するには、共有パスフレーズを入力してください。",
+    "editorNotice": "このファイルは暗号化されています。変更内容は保存時に再暗号化されます。"
   }
 }

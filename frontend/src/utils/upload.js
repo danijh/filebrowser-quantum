@@ -9,6 +9,8 @@ import {
   notifyOperationError,
 } from "@/utils/appNotifications.js";
 import { rejectUploadIfQuotaExceeded, isQuotaExceededError, extractQuotaErrorMessage } from "@/utils/uploadQuota.js";
+import { encryptBlob } from "@/utils/crypto/fbqenc.js";
+import { ensureMasterKey } from "@/utils/crypto/masterKey.js";
 
 /**
  * Upload session token for isolating concurrent uploads to the same path.
@@ -120,6 +122,10 @@ class UploadManager {
     // Sources (or shares) where presigned upload was already found unsupported;
     // keyed so we only probe once per destination backend per session.
     this.presignUnsupported = new Set();
+    // FBQENC client-side encryption: undefined = follow the persisted user
+    // preference (fileLoading.encryptUploads); true/false = session override.
+    // Per-item `encrypt` flag still wins. Toggled from the upload prompt.
+    this.encryptUploads = undefined;
   }
 
   setOnConflict(handler) {
@@ -420,6 +426,7 @@ class UploadManager {
         path: destinationPath, // Full destination path
         source: state.req.source,
         overwrite: effectiveOverwrite || item.overwriteExisting === true,
+        encrypt: item.encrypt ?? (this.encryptUploads ?? !!state.user?.fileLoading?.encryptUploads),
         lastProgressTime: null, // Track when progress was last updated
         connectionIssue: false, // Flag for connection-related issues
       };
@@ -544,6 +551,31 @@ class UploadManager {
     this.activeUploads++;
     this.hadActiveUploads = true; // Mark that we've had active uploads
     upload.status = "uploading";
+
+    // FBQENC client-side encryption: encrypt the whole file up front, then the
+    // ciphertext flows through the normal chunked/presigned paths unchanged.
+    // Stored under `<name>.enc`; `upload.name` stays the display name.
+    if (upload.encrypt && !getters.isShare()) {
+      try {
+        const scope = `user:${state.user?.username || "default"}`;
+        const kek = await ensureMasterKey(scope);
+        const cipher = await encryptBlob(upload.file, kek);
+        const encBlob = new Blob([cipher], { type: "application/octet-stream" });
+        upload.plaintextSize = upload.size;
+        upload.file = encBlob;
+        upload.size = encBlob.size;
+        upload.path = `${upload.path}.enc`;
+        upload.encrypted = true;
+      } catch (err) {
+        this.clearProgressTimeout(upload.id);
+        await this.handleUploadError(upload, err);
+        this.activeUploads--;
+        upload.xhr = null;
+        upload.xhrPromise = null;
+        void this.processQueue();
+        return;
+      }
+    }
 
     // Default to 5 MB when unset; explicit 0 disables chunking (single-shot upload).
     const chunkSizeMb = state.user.fileLoading?.uploadChunkSizeMb ?? 5;

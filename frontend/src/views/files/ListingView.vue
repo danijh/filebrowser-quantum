@@ -88,6 +88,7 @@
             v-bind:hasDuration="hasDuration"
             v-bind:isShared="item.isShared"
             v-bind:pinned="item.pinned"
+            v-bind:encrypted="!!item.encrypted"
             v-bind:viewToken="item.viewToken"
           />
         </div>
@@ -122,6 +123,7 @@
             v-bind:hasDuration="hasDuration"
             v-bind:isShared="item.isShared"
             v-bind:pinned="item.pinned"
+            v-bind:encrypted="!!item.encrypted"
             v-bind:viewToken="item.viewToken"
           />
         </div>
@@ -157,6 +159,7 @@
             v-bind:hasDuration="hasDuration"
             v-bind:isShared="item.isShared"
             v-bind:pinned="item.pinned"
+            v-bind:encrypted="!!item.encrypted"
             v-bind:viewToken="item.viewToken"
           />
         </div>

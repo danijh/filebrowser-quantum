@@ -108,6 +108,7 @@ import Totp from "./Totp.vue";
 import RequirePasswordChange from "./RequirePasswordChange.vue";
 import Access from "./Access.vue";
 import Password from "./Password.vue";
+import MasterKeyPassphrase from "./MasterKeyPassphrase.vue";
 import PlaybackQueue from "./PlaybackQueue.vue";
 import VisualizerSettings from "./VisualizerSettings.vue";
 import EditorSettings from "./EditorSettings.vue";
@@ -167,6 +168,7 @@ export default {
     IconPicker,
     Access,
     Password,
+    MasterKeyPassphrase,
     PlaybackQueue,
     VisualizerSettings,
     EditorSettings,
@@ -408,6 +410,8 @@ export default {
           return this.$t("settings.userEditSidebarLinks");
         case "upload":
           return this.$t("general.upload");
+        case "masterkeypassphrase":
+          return this.$t("encryption.masterKeyTitle");
         case "createapi":
           return this.$t("api.createTitle");
         case "actionapi":

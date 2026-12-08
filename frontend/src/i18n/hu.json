@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "A tárhelykvóta túllépése"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "Titkosított",
+    "encryptUploads": "A feltöltések titkosítása",
+    "encryptUploadsDescription": "A fájlokat feltöltés előtt kliens oldalon titkosítsa (FBQENC). A szerver kizárólag a titkosított szöveget tárolja.",
+    "masterKeyNewHint": "Hozzon létre egy fő jelszót az ügyféloldali fájl titkosításhoz. Ez visszaállíthatatlan – gondosan őrizze meg!",
+    "masterKeyUnlockHint": "Írja be a fő jelszavát a fájl visszafejtéséhez.",
+    "passphrase": "Jelszó",
+    "passphraseConfirm": "Jelszó megerősítése",
+    "passphraseMismatch": "A jelszavak nem egyeznek",
+    "passphraseTooShort": "A jelszónak legalább 8 karakterből kell állnia",
+    "wrongPassphrase": "Helytelen jelszó",
+    "masterKeyTitle": "Titkosítás",
+    "previewDecryptFailed": "Ezt a fájlt nem sikerült visszafejteni az előnézethez",
+    "previewTruncated": "Az előnézet csonkított — a teljes tartalomhoz töltse le a fájlt.",
+    "masterKeyExportHint": "Exportálja a titkosítási kulcsot tartalmazó csomagot, hogy más böngészőben vagy eszközön is feloldhassa a titkosított fájlokat. A csomagot továbbra is a jelszava védi.",
+    "exportKey": "Exportkulcs",
+    "importKey": "Importálási kulcs",
+    "keyExported": "A főkulcs exportálva",
+    "keyImported": "Főkulcs importálva",
+    "keyImportFailed": "Az importált főkulcs mentése nem sikerült",
+    "noMasterKey": "Nem található főkulcs — először titkosítson egy fájlt",
+    "invalidKeyFile": "Érvénytelen főkulcs-fájl",
+    "sharePassphrase": "A visszafejtési jelszó megosztása (opcionális)",
+    "sharePassphraseHint": "Ha be van állítva, a címzetteknek be kell írniuk ezt a jelszót a fájl visszafejtéséhez. Ha üresen hagyja, akkor a titkosított konténer nyers formában kerül megosztásra.",
+    "shareKeyUnlockHint": "Írja be a megosztási jelszót a fájl visszafejtéséhez.",
+    "editorNotice": "Ez a fájl titkosítva van — a módosításokat mentéskor újra titkosítja a rendszer."
   }
 }

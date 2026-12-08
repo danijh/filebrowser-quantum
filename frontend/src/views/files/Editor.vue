@@ -5,6 +5,10 @@
       :class="{ 'viewer-mode': viewerMode }"
       :style="isSplitActive ? { flexBasis: `${editorPanePercent}%` } : {}"
     >
+      <div v-if="encFile" class="enc-editor-notice">
+        <i class="material-symbols">lock</i>
+        <span>{{ $t("encryption.editorNotice") }}</span>
+      </div>
       <EditorToolbar v-if="showEditorToolbar" ref="toolbar" :editor="editor" :is-markdown="isMarkdownFile" :show-save="!viewerMode" :save-handler="handleEditorValueRequest" />
       <div id="editor" ref="editorEl"></div>
     </div>
@@ -41,6 +45,9 @@ import EditorToolbar from "@/components/files/EditorToolbar.vue";
 import MarkdownSplitView from "@/components/files/MarkdownSplitView.vue";
 import { editorConfig, type EditorConfig } from "@/utils/editorConfig";
 import { rejectPutIfQuotaExceeded } from "@/utils/uploadQuota";
+import { isEncryptedItem, encryptedDisplayName, encryptBlob } from "@/utils/crypto/fbqenc.js";
+import { ensureMasterKey } from "@/utils/crypto/masterKey.js";
+import { fetchDecryptedBlob } from "@/api/resources.js";
 
 type Req = typeof state.req;
 interface AceRendererInternal { $gutterLayer: { $renderer: unknown } }
@@ -79,6 +86,10 @@ const splitView = ref<InstanceType<typeof MarkdownSplitView> | null>(null);
 const toolbar = ref<InstanceType<typeof EditorToolbar> | null>(null);
 
 const editor = shallowRef<Ace.Editor | null>(null); // The editor instance
+// FBQENC: decrypted plaintext of the .enc container being edited.
+const encContent = ref("");
+const encContentState = ref<"idle" | "loading" | "ready" | "error">("idle");
+let encContentPath: string | null = null;
 const originalReq = ref<Req | null>(null);
 const editorPanePercent = ref(50); // split-view editor pane width
 const resizeContainerEl = ref<HTMLElement | null>(null); // #editor-root element, passed to MarkdownSplitView for divider drag geometry
@@ -117,6 +128,14 @@ const isStateSynced = computed(() => {
   if (!routeFilename.value) return false;
   return originalReq.value.name === routeFilename.value;
 });
+// FBQENC-encrypted container opened in the editor (authenticated users only).
+const encFile = computed(
+  () =>
+    !props.viewerMode &&
+    !getters.isShare() &&
+    !!req.value &&
+    isEncryptedItem(req.value),
+);
 // Editor content to display
 const editorContent = computed(() => {
   if (props.viewerMode) {
@@ -124,6 +143,9 @@ const editorContent = computed(() => {
   }
   if (!isStateSynced.value) {
     return ""; // Show blank content until synced
+  }
+  if (encFile.value) {
+    return encContentState.value === "ready" ? encContent.value : "";
   }
   return req.value.content === "empty-file-x6OlSil" ? "" : (req.value.content || "");
 });
@@ -136,7 +158,10 @@ const editorLanguageMode = computed(() => {
     return "ace/mode/text";
   }
 
-  return modelist.getModeForPath(req.value.name ?? "").mode;
+  const modeName = encFile.value
+    ? encryptedDisplayName(req.value.name ?? "")
+    : (req.value.name ?? "");
+  return modelist.getModeForPath(modeName).mode;
 });
 // Editor read-only state
 const editorReadOnly = computed(() => {
@@ -151,6 +176,9 @@ const editorReadOnly = computed(() => {
   }
   if (!isStateSynced.value) {
     return true; // Read-only until synced
+  }
+  if (encFile.value && encContentState.value !== "ready") {
+    return true; // Read-only until the container is decrypted (or on failure)
   }
   return req.value.type === "textImmutable";
 });
@@ -202,6 +230,35 @@ watch(req, (newReq, oldReq) => {
     currentReqPath = newReq.path ?? null;
     // Unlock after content loads
     scheduleSaveUnlock(500);
+  }
+});
+
+// FBQENC: decrypt the container into editor plaintext whenever the synced
+// request points at a different .enc file.
+watch([isStateSynced, () => req.value?.path, encFile], async ([synced, path, isEnc]) => {
+  if (props.viewerMode || !synced || !isEnc || !path) {
+    encContentPath = null;
+    encContentState.value = "idle";
+    encContent.value = "";
+    return;
+  }
+  if (encContentPath === path && encContentState.value !== "idle") {
+    return;
+  }
+  encContentPath = path;
+  encContentState.value = "loading";
+  try {
+    const plain = await fetchDecryptedBlob(req.value);
+    if (req.value?.path !== path) {
+      return;
+    }
+    encContent.value = await plain.text();
+    encContentState.value = "ready";
+  } catch (_err) {
+    if (req.value?.path === path) {
+      encContentState.value = "error";
+      notify.showError(t("encryption.previewDecryptFailed"));
+    }
   }
 });
 
@@ -506,12 +563,20 @@ async function handleEditorValueRequest() {
     const errorMsg = t("quotas.errors.exceeded");
     throw new Error(errorMsg);
   }
-  if (getters.isShare()) {
+  if (encFile.value) {
+    // Re-encrypt the edited plaintext and overwrite the same .enc container.
+    const scope = `user:${state.user?.username || "default"}`;
+    const kek = await ensureMasterKey(scope);
+    const plainBytes = new TextEncoder().encode(content);
+    const cipher = await encryptBlob(new Blob([plainBytes]), kek);
+    const encBlob = new Blob([cipher], { type: "application/octet-stream" });
+    await resourcesApi.put(original.source ?? "", original.path ?? "", encBlob);
+  } else if (getters.isShare()) {
     // Save the file
-    await resourcesApi.putPublic(state.shareInfo.hash, original.path, content);
+    await resourcesApi.putPublic(state.shareInfo.hash, original.path ?? "", content);
   } else {
     // Save the file
-    await resourcesApi.put(original.source, original.path, content);
+    await resourcesApi.put(original.source ?? "", original.path ?? "", content);
   }
 
   notify.showSuccessToast(`${original.name} saved successfully.`);
@@ -831,6 +896,17 @@ defineExpose({ getValue });
 </style>
 
 <style>
+.enc-editor-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--textSecondary);
+  background: color-mix(in srgb, var(--primaryColor) 8%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--divider) 45%, transparent);
+}
+
 .ace_editor {
   font-size: 14px;
   line-height: 1.4;

@@ -264,6 +264,7 @@ export interface UserObject {
     uploadStallTimeoutSeconds?: number;
     clearAll?: boolean;
     downloadChunkSizeMb?: number;
+    encryptUploads?: boolean;
     maxConcurrent?: number;
     chunkSizeMb?: number;
   };

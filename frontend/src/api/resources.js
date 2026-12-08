@@ -15,6 +15,16 @@ import { isDirectoryItem } from "@/utils/directoryItem.js"
 import { getObjectProperty } from "@/utils/object.js"
 import { getStreamURL, getStreamURLPublic } from "./media.js"
 import { invalidateDirMetadataCache } from '@/utils/metadataCache.js'
+import {
+  decryptBlob,
+  encryptedDisplayName,
+  isEncryptedItem,
+} from "@/utils/crypto/fbqenc.js"
+import {
+  ensureMasterKey,
+  ensureShareKey,
+  unwrapShareFileKey,
+} from "@/utils/crypto/masterKey.js"
 
 export { fetchPreviewImage } from "@/utils/previewRequests.js"
 
@@ -278,6 +288,11 @@ export async function bulkDelete(items) {
   }
 }
 
+/**
+ * @param {string} source
+ * @param {string} path
+ * @param {string | Blob} [content] Plain text or binary body (e.g. FBQENC ciphertext)
+ */
 export async function put(source, path, content = '') {
   if (!source) {
     throw new Error('no source provided')
@@ -292,6 +307,52 @@ export async function download(format, files, shareHash = "") {
 
   const isMultiItemArchive =
     files.length > 1 || (files.length === 1 && isDirectoryItem(files[0]))
+
+  // FBQENC-encrypted single file: decrypt client-side. Share recipients
+  // only get decryption when the share carries an `encShare` bundle —
+  // otherwise they receive the raw container.
+  const shareEncBundle = shareHash ? state.shareInfo?.encShare : null;
+  if (
+    files.length === 1 &&
+    !isDirectoryItem(files[0]) &&
+    isEncryptedItem(files[0]) &&
+    (!shareHash || shareEncBundle)
+  ) {
+    return await downloadEncrypted(files[0], shareHash || "")
+  }
+
+  // Multi-item / directory archive containing FBQENC files: rebuild the
+  // archive client-side so `.enc` members are decrypted (master key for the
+  // owner, share bundle for recipients). Falls back to the server archive
+  // when nothing encrypted is inside.
+  if (isMultiItemArchive) {
+    const archiveFormat = format === 'zip' ? 'zip' : 'tar.gz'
+    const stemFiles = files
+    const queuedName = `${stemFiles[0]?.name || 'download'}`
+    const probeId = downloadManager.add(
+      { ...stemFiles[0], name: queuedName, size: 0 },
+      shareHash || "",
+    )
+    downloadManager.setStatus(probeId, "downloading")
+    try {
+      const { tryClientSideArchive } = await import("@/utils/encArchive.js")
+      const clientArc = await tryClientSideArchive(
+        files,
+        archiveFormat,
+        shareHash || "",
+        (loaded, total) => {
+          downloadManager.updateProgress(probeId, loaded, total || loaded)
+        },
+      )
+      if (clientArc) {
+        return await saveClientArchiveBlob(clientArc, probeId)
+      }
+    } catch (err) {
+      downloadManager.remove(probeId)
+      throw err
+    }
+    downloadManager.remove(probeId)
+  }
 
   const useChunkedArchive =
     downloadChunkSizeMb > 0 && isMultiItemArchive
@@ -694,6 +755,194 @@ async function downloadChunkedArchive(url, format, files, filePaths, source, sha
     notifyDownloadError(fileName, message)
     throw error
   }
+}
+
+/**
+ * Fetches an FBQENC-encrypted file and decrypts it client-side, returning the
+ * plaintext Blob. Prompts for the master passphrase when needed. Shared by the
+ * download flow and the preview view.
+ */
+export async function fetchDecryptedBlob(file, { signal, onProgress } = {}) {
+  const scope = `user:${state.user?.username || "default"}`
+  const params = {
+    file: file.path,
+    source: file.source,
+    sessionId: state.sessionId,
+  }
+  const apiPath = getApiPath("resources/download", params, false, false)
+  const url = window.origin + apiPath
+
+  const kek = await ensureMasterKey(scope)
+  const response = await fetch(url, {
+    credentials: "same-origin",
+    headers: { sessionId: state.sessionId },
+    signal,
+  })
+  if (!response.ok || !response.body) {
+    const body = (await readDownloadErrorBody(response)).trim()
+    throw new Error(
+      body ||
+        [response.statusText, `HTTP ${response.status}`].filter(Boolean).join(' ').trim() ||
+        'Download failed'
+    )
+  }
+  return await decryptBlob(response.body, kek, onProgress)
+}
+
+/**
+ * Fetches a file's raw bytes (no decryption) as a Blob — used by the
+ * client-side archive builder for non-encrypted members.
+ */
+export async function fetchRawBlob(file, shareHash = "") {
+  const params = shareHash
+    ? { file: file.path, hash: shareHash }
+    : { file: file.path, source: file.source, sessionId: state.sessionId }
+  const apiPath = getApiPath("resources/download", params, false, shareHash !== "")
+  const url = window.origin + apiPath
+  const init = shareHash
+    ? shareDownloadFetchInit("GET")
+    : { credentials: "same-origin", headers: { sessionId: state.sessionId } }
+  const response = await fetch(url, init)
+  if (!response.ok) {
+    const body = (await readDownloadErrorBody(response)).trim()
+    throw new Error(
+      body ||
+        [response.statusText, `HTTP ${response.status}`].filter(Boolean).join(' ').trim() ||
+        'Download failed'
+    )
+  }
+  return await response.blob()
+}
+
+/**
+ * Fetches an FBQENC-encrypted file through a share link and decrypts it
+ * client-side using the share's `encShare` bundle + share passphrase.
+ * The recipient never needs the owner's master key.
+ */
+export async function fetchShareDecryptedBlob(file, shareHash, { signal, onProgress } = {}) {
+  const encShare = state.shareInfo?.encShare
+  if (!encShare) {
+    throw new Error("Share ini tidak memiliki bundle enkripsi")
+  }
+  const params = {
+    file: file.path,
+    hash: shareHash,
+  }
+  const apiPath = getApiPath("resources/download", params, false, true)
+  const url = window.origin + apiPath
+
+  const kek = await ensureShareKey(encShare)
+  const response = await fetch(url, {
+    ...shareDownloadFetchInit("GET"),
+    signal,
+  })
+  if (!response.ok || !response.body) {
+    const body = (await readDownloadErrorBody(response)).trim()
+    throw new Error(
+      body ||
+        [response.statusText, `HTTP ${response.status}`].filter(Boolean).join(' ').trim() ||
+        'Download failed'
+    )
+  }
+  return await decryptBlob(response.body, kek, onProgress, (header) =>
+    unwrapShareFileKey(encShare, kek, header),
+  )
+}
+
+/**
+ * Downloads a single FBQENC-encrypted file and decrypts it client-side.
+ * The ciphertext is streamed through the FBQENC decryptor; the saved file
+ * name has the `.enc` suffix stripped.
+ */
+async function downloadEncrypted(file, shareHash = "") {
+  const rawName = file.name || (file.path ? file.path.split('/').pop() : 'download')
+  const fileName = encryptedDisplayName(rawName)
+
+  const queuedFile = { ...file, name: fileName, size: file.size }
+  const downloadId = downloadManager.add(queuedFile, "")
+  downloadManager.setStatus(downloadId, "downloading")
+
+  const hasDownloadPrompt = state.prompts.some((h) => h.name === 'download')
+  if (!hasDownloadPrompt) {
+    mutations.showPrompt({ name: 'download' })
+  }
+
+  const download = downloadManager.findById(downloadId)
+  const abortController = new AbortController()
+  download.abortController = abortController
+
+  try {
+    const plainBlob = shareHash
+      ? await fetchShareDecryptedBlob(file, shareHash, {
+          signal: abortController.signal,
+          onProgress: (loaded, total) => {
+            downloadManager.updateProgress(downloadId, loaded, total || file.size || loaded)
+          },
+        })
+      : await fetchDecryptedBlob(file, {
+          signal: abortController.signal,
+          onProgress: (loaded, total) => {
+            downloadManager.updateProgress(downloadId, loaded, total || file.size || loaded)
+          },
+        })
+
+    const blobUrl = URL.createObjectURL(plainBlob)
+    const link = document.createElement('a')
+    link.href = blobUrl
+    link.download = fileName
+    link.style.display = 'none'
+    document.body.appendChild(link)
+    link.click()
+
+    downloadManager.setStatus(downloadId, "completed")
+    const finalSize = plainBlob.size
+    downloadManager.updateProgress(downloadId, finalSize, finalSize)
+    notifyDownloadComplete(fileName, finalSize)
+
+    setTimeout(() => {
+      document.body.removeChild(link)
+      URL.revokeObjectURL(blobUrl)
+    }, 100)
+  } catch (error) {
+    const dl = downloadManager.findById(downloadId)
+    if (error.name === 'AbortError' || (dl?.status === "cancelled")) {
+      downloadManager.setStatus(downloadId, "cancelled")
+      return
+    }
+    const message =
+      error instanceof Error ? error.message || "Unknown error" : String(error)
+    downloadManager.setError(downloadId, message)
+    notifyDownloadError(fileName, message)
+    throw error
+  }
+}
+
+/**
+ * Saves a client-side built archive blob through the download manager,
+ * reusing the queue entry created for progress reporting.
+ */
+async function saveClientArchiveBlob(clientArc, downloadId) {
+  const dl = downloadManager.findById(downloadId)
+  if (dl) {
+    dl.name = clientArc.filename
+    dl.size = clientArc.blob.size
+  }
+  const blobUrl = URL.createObjectURL(clientArc.blob)
+  const link = document.createElement('a')
+  link.href = blobUrl
+  link.download = clientArc.filename
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+
+  downloadManager.setStatus(downloadId, "completed")
+  downloadManager.updateProgress(downloadId, clientArc.blob.size, clientArc.blob.size)
+  notifyDownloadComplete(clientArc.filename, clientArc.blob.size)
+
+  setTimeout(() => {
+    document.body.removeChild(link)
+    URL.revokeObjectURL(blobUrl)
+  }, 100)
 }
 
 async function downloadChunked(file, shareHash = "") {

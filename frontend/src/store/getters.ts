@@ -5,7 +5,8 @@ import { url } from "@/utils/index.ts";
 import { globalVars, previewViews, tools } from "@/utils/constants.js";
 import { hasToolAccess, toolIdFromPath } from "@/utils/toolAccess.js";
 import { getFileExtension } from '@/utils/files.js';
-import { getTypeInfo, isHtmlMimeType, isRichTextPreviewMimeType } from "@/utils/mimetype.js";
+import { getTypeInfo, getTypeInfoFromExt, isHtmlMimeType, isRichTextPreviewMimeType } from "@/utils/mimetype.js";
+import { isEncryptedItem, encryptedDisplayName } from "@/utils/crypto/fbqenc.js";
 import { formatTimestamp, fromNow } from "@/utils/moment.ts";
 import { getNestedProperty, getObjectProperty } from '@/utils/object.js';
 import { buildItemUrl, removeLeadingSlash, removePrefix } from '@/utils/url.js';
@@ -401,8 +402,20 @@ export const getters = {
     if (state.req.type !== undefined) {
       const reqName = state.req.name ?? "";
       const ext = `.${reqName.split(".").pop()?.toLowerCase() ?? ""}`;
-      if (state.user.disableViewingExt?.includes(ext)) return 'preview';
       if (state.req.type === 'directory') return 'listingView';
+      // FBQENC containers report a blob type; route text payloads to the
+      // editor (which decrypts/re-encrypts client-side) and everything else
+      // to the preview, which handles .enc media/text itself.
+      if (!getters.isShare() && isEncryptedItem(state.req)) {
+        const encName = encryptedDisplayName(reqName);
+        const encExt = `.${encName.split(".").pop()?.toLowerCase() ?? ""}`;
+        if (state.user.disableViewingExt?.includes(encExt)) return 'preview';
+        if (getTypeInfoFromExt(encName).simpleType === 'text') {
+          return 'editor';
+        }
+        return 'preview';
+      }
+      if (state.user.disableViewingExt?.includes(ext)) return 'preview';
       if (state.req.onlyOfficeId && !getters.officeViewingDisabled(reqName)) return 'onlyOfficeEditor';
       if (getTypeInfo(state.req.type).simpleType === '3d-model') return 'threeJsViewer';
 

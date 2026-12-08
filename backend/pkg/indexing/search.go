@@ -26,6 +26,7 @@ type SearchResult struct {
 	Modified   string `json:"modified,omitempty"`
 	Created    string `json:"created,omitempty"`
 	HasPreview bool   `json:"hasPreview"`
+	Encrypted  bool   `json:"encrypted,omitempty"`
 	Source     string `json:"source"`
 }
 
@@ -84,8 +85,9 @@ func (idx *Index) SearchParsed(baseOpts iteminfo.SearchOptions, scope string, so
 		var mimeType string
 		var isDir bool
 		var hasPreview bool
+		var encrypted bool
 
-		if err := rows.Scan(&path, &name, &size, &createdTime, &modTime, &mimeType, &isDir, &hasPreview); err != nil {
+		if err := rows.Scan(&path, &name, &size, &createdTime, &modTime, &mimeType, &isDir, &hasPreview, &encrypted); err != nil {
 			logger.Errorf("Failed to scan search result row: %v", err)
 			continue
 		}
@@ -96,6 +98,7 @@ func (idx *Index) SearchParsed(baseOpts iteminfo.SearchOptions, scope string, so
 			ModTime:    time.Unix(modTime, 0),
 			Type:       mimeType,
 			HasPreview: hasPreview,
+			Encrypted:  encrypted,
 		}
 
 		matches := itemMatchesSearchFilters(item, isDir, searchOptions, largest, nameGlobPatterns)
@@ -112,6 +115,7 @@ func (idx *Index) SearchParsed(baseOpts iteminfo.SearchOptions, scope string, so
 				Size:       size,
 				Modified:   item.ModTime.Format(time.RFC3339),
 				HasPreview: hasPreview,
+				Encrypted:  encrypted,
 				Source:     idx.Name,
 			}
 			if createdTime > 0 {
@@ -256,8 +260,9 @@ func SearchMultiSourcesParsed(baseOpts iteminfo.SearchOptions, sources []string,
 		var mimeType string
 		var isDir bool
 		var hasPreview bool
+		var encrypted bool
 
-		if err := rows.Scan(&source, &path, &name, &size, &createdTime, &modTime, &mimeType, &isDir, &hasPreview); err != nil {
+		if err := rows.Scan(&source, &path, &name, &size, &createdTime, &modTime, &mimeType, &isDir, &hasPreview, &encrypted); err != nil {
 			logger.Errorf("Failed to scan search result row: %v", err)
 			continue
 		}
@@ -268,6 +273,7 @@ func SearchMultiSourcesParsed(baseOpts iteminfo.SearchOptions, sources []string,
 			ModTime:    time.Unix(modTime, 0),
 			Type:       mimeType,
 			HasPreview: hasPreview,
+			Encrypted:  encrypted,
 		}
 
 		matches := itemMatchesSearchFilters(item, isDir, searchOptions, largest, nameGlobPatterns)
@@ -285,6 +291,7 @@ func SearchMultiSourcesParsed(baseOpts iteminfo.SearchOptions, sources []string,
 				Size:       size,
 				Modified:   item.ModTime.Format(time.RFC3339),
 				HasPreview: hasPreview,
+				Encrypted:  encrypted,
 				Source:     source,
 			}
 			if createdTime > 0 {

@@ -48,6 +48,9 @@
       <ToggleSwitch class="item" v-model="localuser.fileLoading.clearAll" @change="updateSettings"
         :name="$t('fileLoading.clearAll')"
         :description="$t('fileLoading.clearAllDescription')" />
+      <ToggleSwitch class="item" v-model="localuser.fileLoading.encryptUploads" @change="updateSettings"
+        :name="$t('encryption.encryptUploads')"
+        :description="$t('encryption.encryptUploadsDescription')" />
     </div>
     <div class="card-actions">
       <button
@@ -59,6 +62,40 @@
       </button>
     </div>
   </div>
+  <div class="card-title">
+    <h2>{{ $t("encryption.masterKeyTitle") }}</h2>
+  </div>
+  <div class="card-content">
+    <div class="settings-items">
+      <div class="item encryption-key-actions">
+        <p class="encryption-key-hint">{{ $t("encryption.masterKeyExportHint") }}</p>
+        <div class="preview-buttons">
+          <button
+            type="button"
+            class="button button--flat"
+            :disabled="!hasMasterKey"
+            @click="exportMasterKey"
+          >
+            {{ $t("encryption.exportKey") }}
+          </button>
+          <button
+            type="button"
+            class="button button--flat"
+            @click="$refs.keyFileInput.click()"
+          >
+            {{ $t("encryption.importKey") }}
+          </button>
+        </div>
+        <input
+          ref="keyFileInput"
+          type="file"
+          accept=".json,application/json"
+          class="hidden"
+          @change="importMasterKey"
+        />
+      </div>
+    </div>
+  </div>
 </template>
 
 <script>
@@ -66,6 +103,14 @@ import { notify } from "@/notify";
 import HelpTooltipIcon from "@/components/HelpTooltipIcon.vue";
 import { state, mutations } from "@/store";
 import ToggleSwitch from "@/components/settings/ToggleSwitch.vue";
+import {
+  clearUnlockedKey,
+  loadMasterEnvelope,
+  masterKeyFileName,
+  parseMasterKeyFile,
+  saveMasterEnvelope,
+  serializeMasterKeyFile,
+} from "@/utils/crypto/masterKey";
 
 export default {
   name: "fileLoading",
@@ -77,6 +122,7 @@ export default {
   data() {
     return {
       localuser: { fileLoading: { clearAll: false } },
+      hasMasterKey: false,
     };
   },
   computed: {
@@ -89,6 +135,7 @@ export default {
   },
   mounted() {
     this.localuser = JSON.parse(JSON.stringify(state.user));
+    this.refreshMasterKeyState();
     if (!this.localuser.fileLoading) {
       this.localuser.fileLoading = {};
     }
@@ -109,6 +156,55 @@ export default {
         notify.showSuccessToast(this.$t("settings.settingsUpdated"));
       } catch (e) {
         console.error(e);
+      }
+    },
+    masterKeyScope() {
+      return `user:${state.user?.username || "default"}`;
+    },
+    async refreshMasterKeyState() {
+      this.hasMasterKey = !!(await loadMasterEnvelope(this.masterKeyScope()));
+    },
+    async exportMasterKey() {
+      const scope = this.masterKeyScope();
+      const envelope = await loadMasterEnvelope(scope);
+      if (!envelope) {
+        notify.showErrorToast(this.$t("encryption.noMasterKey"));
+        return;
+      }
+      const blob = new Blob([serializeMasterKeyFile(scope, envelope)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = masterKeyFileName(scope);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify.showSuccessToast(this.$t("encryption.keyExported"));
+    },
+    async importMasterKey(event) {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = "";
+      if (!file) return;
+      try {
+        const { envelope } = parseMasterKeyFile(await file.text());
+        const scope = this.masterKeyScope();
+        const saved = await saveMasterEnvelope(scope, envelope);
+        if (!saved) {
+          notify.showErrorToast(this.$t("encryption.keyImportFailed"));
+          return;
+        }
+        clearUnlockedKey(scope);
+        await this.refreshMasterKeyState();
+        notify.showSuccessToast(this.$t("encryption.keyImported"));
+      } catch (e) {
+        notify.showErrorToast(
+          e instanceof Error && e.message
+            ? e.message
+            : this.$t("encryption.invalidKeyFile"),
+        );
       }
     },
   },
@@ -146,5 +242,25 @@ export default {
 
 .card-actions {
   margin-top: 1em;
+}
+
+.encryption-key-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75em;
+}
+
+.encryption-key-hint {
+  margin: 0;
+  opacity: 0.7;
+}
+
+.preview-buttons {
+  display: flex;
+  gap: 0.5em;
+}
+
+.hidden {
+  display: none;
 }
 </style>

@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "Prekročený úložný limit"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "Šifrované",
+    "encryptUploads": "Šifrovanie nahratých súborov",
+    "encryptUploadsDescription": "Súbory sa šifrujú na strane klienta pred odoslaním (FBQENC). Server ukladá iba šifrovaný text.",
+    "masterKeyNewHint": "Vytvorte hlavnú heslovú frázu pre šifrovanie súborov na strane klienta. Túto frázu nie je možné obnoviť – uchovajte ju na bezpečnom mieste.",
+    "masterKeyUnlockHint": "Zadajte hlavnú heslovú frázu na dešifrovanie tohto súboru.",
+    "passphrase": "Heslo",
+    "passphraseConfirm": "Potvrďte heslo",
+    "passphraseMismatch": "Heslá sa nezhodujú",
+    "passphraseTooShort": "Heslo musí mať aspoň 8 znakov",
+    "wrongPassphrase": "Nesprávna prístupová fráza",
+    "masterKeyTitle": "Šifrovanie",
+    "previewDecryptFailed": "Tento súbor sa nepodarilo dešifrovať na účely náhľadu",
+    "previewTruncated": "Náhľad je skrátený — stiahnite si súbor, ak chcete zobraziť celý obsah.",
+    "masterKeyExportHint": "Exportujte obálku so šifrovacím kľúčom, aby ste mohli odomknúť zašifrované súbory v inom prehliadači alebo na inom zariadení. Obálka je naďalej chránená vašou heslovou frázou.",
+    "exportKey": "Exportný kľúč",
+    "importKey": "Kľúč na import",
+    "keyExported": "Exportovaný hlavný kľúč",
+    "keyImported": "Importovaný hlavný kľúč",
+    "keyImportFailed": "Nepodarilo sa uložiť importovaný hlavný kľúč",
+    "noMasterKey": "Nenašiel sa hlavný kľúč — najprv zašifrujte súbor",
+    "invalidKeyFile": "Neplatný súbor hlavného kľúča",
+    "sharePassphrase": "Zdieľanie hesla na dešifrovanie (voliteľné)",
+    "sharePassphraseHint": "Ak je táto možnosť nastavená, príjemcovia musia zadať túto heslovú frázu na dešifrovanie súboru. Ak ju necháte prázdnu, zdieľate šifrovaný kontajner v pôvodnej podobe.",
+    "shareKeyUnlockHint": "Zadajte heslo zdieľania, aby ste tento súbor dešifrovali.",
+    "editorNotice": "Tento súbor je zašifrovaný — vaše zmeny budú pri uložení opäť zašifrované."
   }
 }

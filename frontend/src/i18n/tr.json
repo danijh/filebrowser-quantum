@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "Depolama kotası aşıldı"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "Şifrelenmiş",
+    "encryptUploads": "Yüklemeleri şifrele",
+    "encryptUploadsDescription": "Dosyaları yüklemeden önce istemci tarafında şifreleyin (FBQENC). Sunucu yalnızca şifreli metni depolar.",
+    "masterKeyNewHint": "İstemci tarafında dosya şifreleme için bir ana şifre oluşturun. Bu şifre geri alınamaz; bu nedenle güvenli bir şekilde saklayın.",
+    "masterKeyUnlockHint": "Bu dosyanın şifresini çözmek için ana şifrenizi girin.",
+    "passphrase": "Şifre ifadesi",
+    "passphraseConfirm": "Şifre ifadesini onaylayın",
+    "passphraseMismatch": "Şifre ifadeleri eşleşmiyor",
+    "passphraseTooShort": "Şifre en az 8 karakterden oluşmalıdır",
+    "wrongPassphrase": "Yanlış şifre",
+    "masterKeyTitle": "Şifreleme",
+    "previewDecryptFailed": "Bu dosyanın şifresi önizleme amacıyla çözülemedi",
+    "previewTruncated": "Önizleme kısaltılmıştır — içeriğin tamamını görmek için dosyayı indirin.",
+    "masterKeyExportHint": "Şifreleme anahtarı zarfınızı dışa aktararak şifrelenmiş dosyaların kilidini başka bir tarayıcıda veya cihazda açabilirsiniz. Zarf, şifrenizle korunmaya devam eder.",
+    "exportKey": "Dışa aktarma anahtarı",
+    "importKey": "İçe aktarma anahtarı",
+    "keyExported": "Ana anahtar dışa aktarıldı",
+    "keyImported": "Ana anahtar içe aktarıldı",
+    "keyImportFailed": "İçe aktarılan ana anahtar kaydedilemedi",
+    "noMasterKey": "Ana anahtar bulunamadı — önce bir dosyayı şifrele",
+    "invalidKeyFile": "Geçersiz ana anahtar dosyası",
+    "sharePassphrase": "Şifre çözme parolasını paylaş (isteğe bağlı)",
+    "sharePassphraseHint": "Bu ayar etkinleştirilirse, alıcıların dosyanın şifresini çözmek için bu şifre ifadesini girmeleri gerekir. Şifrelenmiş konteyneri işlenmemiş haliyle paylaşmak için bu alanı boş bırakın.",
+    "shareKeyUnlockHint": "Bu dosyanın şifresini çözmek için paylaşım parolasını girin.",
+    "editorNotice": "Bu dosya şifrelenmiştir — yaptığınız değişiklikler kaydedildiğinde yeniden şifrelenecektir."
   }
 }

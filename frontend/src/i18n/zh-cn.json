@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "存储配额已超出"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "已加密",
+    "encryptUploads": "加密上传内容",
+    "encryptUploadsDescription": "在上传前对文件进行客户端加密（FBQENC）。服务器仅存储密文。",
+    "masterKeyNewHint": "为客户端文件加密设置一个主密码。该密码无法恢复——请妥善保管。",
+    "masterKeyUnlockHint": "请输入主密码短语以解密此文件。",
+    "passphrase": "密码短语",
+    "passphraseConfirm": "确认密码短语",
+    "passphraseMismatch": "密码短语不匹配",
+    "passphraseTooShort": "密码短语必须至少包含 8 个字符",
+    "wrongPassphrase": "密码短语错误",
+    "masterKeyTitle": "加密",
+    "previewDecryptFailed": "无法解密此文件以进行预览",
+    "previewTruncated": "预览内容已截断——请下载文件以查看完整内容。",
+    "masterKeyExportHint": "将加密密钥包导出，以便在其他浏览器或设备上解锁加密文件。该密钥包仍受您的密码短语保护。",
+    "exportKey": "导出密钥",
+    "importKey": "导入密钥",
+    "keyExported": "主密钥已导出",
+    "keyImported": "主密钥已导入",
+    "keyImportFailed": "无法保存导入的主密钥",
+    "noMasterKey": "未找到主密钥——请先对文件进行加密",
+    "invalidKeyFile": "主密钥文件无效",
+    "sharePassphrase": "共享解密密码（可选）",
+    "sharePassphraseHint": "如果设置了此项，接收者必须输入此密码短语才能解密文件。留空则共享原始加密容器。",
+    "shareKeyUnlockHint": "请输入共享密码以解密此文件。",
+    "editorNotice": "此文件已加密——保存时，您的修改内容将被重新加密。"
   }
 }

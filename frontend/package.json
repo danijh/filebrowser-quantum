@@ -35,6 +35,8 @@
     "ace-builds": "^1.45.2",
     "chart.js": "^4.6.1",
     "dompurify": "^3.4.17",
+    "fflate": "^0.8.2",
+    "hash-wasm": "^4.12.0",
     "highlight.js": "^11.12.0",
     "js-yaml": "^5.5.0",
     "mammoth": "^1.13.0",

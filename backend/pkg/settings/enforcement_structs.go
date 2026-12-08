@@ -75,6 +75,7 @@ type UserDefaultsFileLoadingEnforcement struct {
 	UploadChunkSize           bool `json:"uploadChunkSizeMb,omitempty"`
 	DownloadChunkSize         bool `json:"downloadChunkSizeMb,omitempty"`
 	UploadStallTimeoutSeconds bool `json:"uploadStallTimeoutSeconds,omitempty"`
+	EncryptUploads            bool `json:"encryptUploads,omitempty"`
 }
 
 type UserDefaultsAccountEnforcement struct {

@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "Se ha superado el límite de almacenamiento"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "Cifrado",
+    "encryptUploads": "Cifrar las subidas",
+    "encryptUploadsDescription": "Cifrar los archivos en el lado del cliente antes de subirlos (FBQENC). El servidor solo almacena texto cifrado.",
+    "masterKeyNewHint": "Crea una frase de contraseña maestra para el cifrado de archivos en el lado del cliente. No se podrá recuperar, así que guárdala en un lugar seguro.",
+    "masterKeyUnlockHint": "Introduce tu contraseña maestra para descifrar este archivo.",
+    "passphrase": "Contraseña",
+    "passphraseConfirm": "Confirma la frase de contraseña",
+    "passphraseMismatch": "Las frases de contraseña no coinciden",
+    "passphraseTooShort": "La frase de contraseña debe tener al menos 8 caracteres",
+    "wrongPassphrase": "Contraseña incorrecta",
+    "masterKeyTitle": "Cifrado",
+    "previewDecryptFailed": "No se ha podido descifrar este archivo para su visualización previa",
+    "previewTruncated": "Vista previa recortada: descarga el archivo para ver el contenido completo.",
+    "masterKeyExportHint": "Exporta el archivo que contiene tu clave de cifrado para desbloquear los archivos cifrados en otro navegador o dispositivo. Sigue estando protegido por tu contraseña.",
+    "exportKey": "Clave de exportación",
+    "importKey": "Clave de importación",
+    "keyExported": "Clave maestra exportada",
+    "keyImported": "Se ha importado la llave maestra",
+    "keyImportFailed": "No se ha podido guardar la clave maestra importada",
+    "noMasterKey": "No se ha encontrado ninguna clave maestra: cifra primero un archivo",
+    "invalidKeyFile": "Archivo de clave maestra no válido",
+    "sharePassphrase": "Compartir la contraseña de descifrado (opcional)",
+    "sharePassphraseHint": "Si se establece, los destinatarios deberán introducir esta frase de contraseña para descifrar el archivo. Déjalo en blanco para compartir el contenedor cifrado sin procesar.",
+    "shareKeyUnlockHint": "Introduce la contraseña compartida para descifrar este archivo.",
+    "editorNotice": "Este archivo está cifrado; los cambios que realices se volverán a cifrar al guardarlo."
   }
 }

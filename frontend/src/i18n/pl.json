@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "Przekroczono limit przestrzeni dyskowej"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "Zaszyfrowane",
+    "encryptUploads": "Szyfrowanie przesyłanych plików",
+    "encryptUploadsDescription": "Szyfruj pliki po stronie klienta przed przesłaniem (FBQENC). Serwer przechowuje wyłącznie tekst zaszyfrowany.",
+    "masterKeyNewHint": "Utwórz hasło główne do szyfrowania plików po stronie klienta. Nie da się go odzyskać — przechowuj je w bezpiecznym miejscu.",
+    "masterKeyUnlockHint": "Wprowadź swoje hasło główne, aby odszyfrować ten plik.",
+    "passphrase": "Hasło",
+    "passphraseConfirm": "Potwierdź hasło",
+    "passphraseMismatch": "Hasła nie są zgodne",
+    "passphraseTooShort": "Hasło musi składać się z co najmniej 8 znaków",
+    "wrongPassphrase": "Nieprawidłowe hasło",
+    "masterKeyTitle": "Szyfrowanie",
+    "previewDecryptFailed": "Nie udało się odszyfrować tego pliku w celu wyświetlenia podglądu",
+    "previewTruncated": "Podgląd został skrócony — pobierz plik, aby uzyskać pełną treść.",
+    "masterKeyExportHint": "Wyeksportuj kopertę z kluczem szyfrującym, aby odblokować zaszyfrowane pliki w innej przeglądarce lub na innym urządzeniu. Nadal jest ona chroniona Twoim hasłem.",
+    "exportKey": "Klucz eksportu",
+    "importKey": "Klucz importu",
+    "keyExported": "Wyeksportowano klucz główny",
+    "keyImported": "Zaimportowano klucz główny",
+    "keyImportFailed": "Nie udało się zapisać zaimportowanego klucza głównego",
+    "noMasterKey": "Nie znaleziono klucza głównego — najpierw zaszyfruj plik",
+    "invalidKeyFile": "Nieprawidłowy plik klucza głównego",
+    "sharePassphrase": "Podaj hasło deszyfrujące (opcjonalnie)",
+    "sharePassphraseHint": "Jeśli opcja ta zostanie ustawiona, odbiorcy będą musieli wprowadzić to hasło, aby odszyfrować plik. Pozostaw pole puste, aby udostępnić nieprzetworzony, zaszyfrowany kontener.",
+    "shareKeyUnlockHint": "Wprowadź hasło udostępniania, aby odszyfrować ten plik.",
+    "editorNotice": "Ten plik jest zaszyfrowany — wprowadzone zmiany zostaną ponownie zaszyfrowane podczas zapisywania."
   }
 }

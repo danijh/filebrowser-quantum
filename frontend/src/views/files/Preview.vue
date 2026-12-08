@@ -9,6 +9,28 @@
       'plyr-background-dark': isDarkMode && previewType === 'audio',
       'transitioning': isTransitioning
     }" v-if="!isDeleted">
+      <template v-if="encPreviewPending">
+        <div class="enc-preview-state">
+          <LoadingSpinner v-if="encDecryptState !== 'error'" size="medium" />
+          <div v-else class="info">
+            <div class="title">
+              <i class="material-symbols">lock</i>
+              {{ $t("encryption.previewDecryptFailed") }}
+            </div>
+            <div class="preview-buttons" v-if="permissions.download">
+              <button
+                type="button"
+                class="button button--flat preview-action--icon-only"
+                @click="download"
+                :aria-label="$t('general.download', { suffix: '' })"
+              >
+                <i class="material-symbols">file_download</i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
+      <template v-else>
       <ExtendedImage v-if="showImage && !isTransitioning" :src="raw" @navigate-previous="navigatePrevious"
         @navigate-next="navigateNext" @close-preview="exitPreviewFromImageGesture" />
 
@@ -45,6 +67,7 @@
             <a
               target="_blank"
               :href="downloadUrl"
+              :download="encPreview ? encDisplayName : null"
               class="button button--flat preview-action--icon-only"
               :aria-label="$t('general.download', { suffix: '' })"
             >
@@ -61,6 +84,11 @@
         ></iframe>
       </div>
 
+      <div v-else-if="encTextPreview" class="enc-text-preview">
+        <pre>{{ decryptedText }}</pre>
+        <p v-if="encTextTruncated" class="enc-text-truncated">{{ $t("encryption.previewTruncated") }}</p>
+      </div>
+
       <div v-else class="info">
         <div class="title">
           <i class="material-symbols">feedback</i>
@@ -70,6 +98,7 @@
           <a
             target="_blank"
             :href="downloadUrl"
+            :download="encPreview ? encDisplayName : null"
             class="button button--flat preview-action--icon-only"
             :aria-label="$t('general.download', { suffix: '' })"
           >
@@ -80,6 +109,7 @@
           <p> {{ $t("files.noDownloadAccess") }} </p>
         </div>
       </div>
+      </template>
     </div>
   </div>
 </template>
@@ -90,7 +120,7 @@ import { ensureViewToken, requestViewIdentity } from "@/api/viewToken.js";
 import { goToItem, removeTrailingSlash, removeLastDir } from "@/utils/url.js";
 import LoadingSpinner from "@/components/LoadingSpinner.vue";
 import { state, getters, mutations } from "@/store";
-import { isRawImageMimeType } from "@/utils/mimetype";
+import { isRawImageMimeType, getTypeInfoFromExt } from "@/utils/mimetype";
 import { convertToVTT, getSubtitleFormatExtension } from "@/utils/subtitles";
 import { parseLyrics } from "@/utils/lyrics";
 import { globalVars } from "@/utils/constants";
@@ -102,6 +132,8 @@ import {
 } from "@/plyr/pipSession.js";
 import { isPdfFile } from "@/utils/mediaFile";
 import { shouldUsePdfPreviewFallback } from "@/utils/pdfPreview.js";
+import { isEncryptedItem, encryptedDisplayName } from "@/utils/crypto/fbqenc.js";
+import { fetchDecryptedBlob } from "@/api/resources.js";
 
 export default {
   name: "preview",
@@ -127,6 +159,14 @@ export default {
       listingKey: null,
       /** User pressed play; enables autoplay for queue navigation even when autoplayMedia pref is off. */
       playbackStarted: false,
+      /** Object URL of the decrypted FBQENC container (preview only). */
+      decryptedUrl: "",
+      /** Decrypted text content for .enc text previews. */
+      decryptedText: "",
+      encTextTruncated: false,
+      /** 'idle' | 'loading' | 'ready' | 'error' */
+      encDecryptState: "idle",
+      decryptAbort: null,
     };
   },
   computed: {
@@ -134,6 +174,9 @@ export default {
       return getters.sourcePermissions();
     },
     showImage() {
+      if (this.encPreview) {
+        return this.previewType === 'image' || this.pdfConvertable;
+      }
       if (state.req.type === "image/heic" || state.req.type === "image/heif") {
         return this.isHeicAndViewable;
       }
@@ -166,7 +209,8 @@ export default {
       if (!globalVars.muPdfAvailable) {
         return false;
       }
-      const ext = `.${state.req.name.split(".").pop().toLowerCase()}`; // Ensure lowercase and dot
+      const encAwareName = this.encPreview ? this.encDisplayName : state.req.name;
+      const ext = `.${encAwareName.split(".").pop().toLowerCase()}`; // Ensure lowercase and dot
       if (state.user.disableViewingExt.includes(ext)) {
         return false;
       }
@@ -193,9 +237,32 @@ export default {
       if (getters.fileViewingDisabled(state.req.name)) {
         return "preview";
       }
+      if (this.encPreview) {
+        return getTypeInfoFromExt(this.encDisplayName).simpleType;
+      }
       return getters.previewType();
     },
+    /** True when the current req is an FBQENC container viewed by an authenticated user. */
+    encPreview() {
+      return !getters.isShare() && isEncryptedItem(state.req);
+    },
+    encDisplayName() {
+      return encryptedDisplayName(state.req?.name || "");
+    },
+    encMimeType() {
+      return getTypeInfoFromExt(this.encDisplayName).mimeType || "application/octet-stream";
+    },
+    encPreviewPending() {
+      return this.encPreview && this.encDecryptState !== "ready";
+    },
+    /** Read-only text preview for decrypted .enc text files. */
+    encTextPreview() {
+      return this.encPreview && this.encDecryptState === "ready" && this.previewType === "text";
+    },
     isPdf() {
+      if (this.encPreview) {
+        return isPdfFile(this.encDisplayName);
+      }
       return (
         isPdfFile(state.req.type) || isPdfFile(state.req.name)
       );
@@ -204,6 +271,9 @@ export default {
       return this.isPdf && shouldUsePdfPreviewFallback();
     },
     raw() {
+      if (this.encPreview) {
+        return this.decryptedUrl;
+      }
       const viewToken = state.req.viewToken;
       const typeHint = state.req.type || state.req.name;
       const isHeicOrHeif = state.req.type === "image/heic" || state.req.type === "image/heif";
@@ -259,6 +329,9 @@ export default {
       return getters.isDarkMode();
     },
     downloadUrl() {
+      if (this.encPreview) {
+        return this.decryptedUrl;
+      }
       if (getters.isShare()) {
         return resourcesApi.getDownloadURLPublic(
           {
@@ -297,6 +370,8 @@ export default {
   beforeUnmount() {
     window.removeEventListener("keydown", this.keyEvent);
     this.$refs.plyrViewer?.destroyPlyr?.();
+    this.decryptAbort?.abort();
+    this.revokeDecryptedUrl();
     // Clear navigation state when leaving preview
     mutations.clearNavigation();
   },
@@ -364,6 +439,7 @@ export default {
       }
 
       const isAv =
+        !this.encPreview &&
         !getters.fileViewingDisabled(state.req.name) &&
         state.req.type !== "directory" &&
         (this.previewType === "audio" || this.previewType === "video");
@@ -437,6 +513,49 @@ export default {
         created: state.req.created,
         hasPreview: state.req.hasPreview,
       });
+      this.decryptForPreview();
+    },
+    /** Decrypt an FBQENC container into an object URL for the media viewers. */
+    async decryptForPreview() {
+      const req = state.req;
+      this.revokeDecryptedUrl();
+      this.encDecryptState = "idle";
+      if (!this.encPreview || !getters.sourcePermissions().download) {
+        return;
+      }
+      const path = req.path;
+      this.decryptAbort?.abort();
+      this.decryptAbort = new AbortController();
+      this.encDecryptState = "loading";
+      try {
+        const plain = await fetchDecryptedBlob(req, { signal: this.decryptAbort.signal });
+        if (state.req.path !== path) {
+          return;
+        }
+        const typed = new Blob([plain], { type: this.encMimeType });
+        this.decryptedUrl = URL.createObjectURL(typed);
+        this.encDecryptState = "ready";
+        if (this.previewType === "text") {
+          const text = await typed.text();
+          const MAX = 1000000;
+          this.encTextTruncated = text.length > MAX;
+          this.decryptedText = this.encTextTruncated ? text.slice(0, MAX) : text;
+        }
+      } catch (err) {
+        if (state.req.path !== path || err?.name === "AbortError") {
+          return;
+        }
+        console.warn("Preview: FBQENC decrypt failed:", err);
+        this.encDecryptState = "error";
+      }
+    },
+    revokeDecryptedUrl() {
+      if (this.decryptedUrl) {
+        URL.revokeObjectURL(this.decryptedUrl);
+        this.decryptedUrl = "";
+      }
+      this.decryptedText = "";
+      this.encTextTruncated = false;
     },
     /** GET /api/media/metadata?albumArt=true — subtitles, duration, embedded cover for plyr. */
     async enrichAvFromMediaApi(expectedPath) {
@@ -801,6 +920,36 @@ export default {
   justify-content: center;
   width: 100%;
   min-height: 12rem;
+}
+
+.enc-preview-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.enc-text-preview {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  padding: 1em;
+  box-sizing: border-box;
+}
+
+.enc-text-preview pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: monospace;
+  font-size: 0.9em;
+}
+
+.enc-text-truncated {
+  margin-top: 0.5em;
+  opacity: 0.7;
+  font-size: 0.85em;
 }
 
 </style>

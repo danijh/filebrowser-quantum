@@ -800,11 +800,6 @@ const docTemplate = `{
         },
         "/api/auth/otp/generate": {
             "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
                 "description": "Generates a new TOTP secret and QR code for the authenticated user. The password must be URL-encoded and sent in the X-Password header to support special characters.",
                 "consumes": [
                     "application/json"
@@ -851,16 +846,16 @@ const docTemplate = `{
                             }
                         }
                     }
-                }
-            }
-        },
-        "/api/auth/otp/verify": {
-            "post": {
+                },
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/auth/otp/verify": {
+            "post": {
                 "description": "Verifies the provided TOTP code for the authenticated user. The password must be URL-encoded and sent in the X-Password header to support special characters.",
                 "consumes": [
                     "application/json"
@@ -911,7 +906,12 @@ const docTemplate = `{
                             }
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ]
             }
         },
         "/api/auth/password/change-required": {
@@ -1824,11 +1824,6 @@ const docTemplate = `{
         },
         "/api/office/callback": {
             "get": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
                 "description": "Receives callbacks from OnlyOffice document server for document status changes and saves",
                 "consumes": [
                     "application/json"
@@ -1886,14 +1881,14 @@ const docTemplate = `{
                             }
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ]
             },
             "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
                 "description": "Receives callbacks from OnlyOffice document server for document status changes and saves",
                 "consumes": [
                     "application/json"
@@ -1951,16 +1946,16 @@ const docTemplate = `{
                             }
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ]
             }
         },
         "/api/office/config": {
             "get": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
                 "description": "Returns the configuration needed for OnlyOffice document editor client",
                 "consumes": [
                     "application/json"
@@ -2018,7 +2013,12 @@ const docTemplate = `{
                             }
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ]
             }
         },
         "/api/resources": {
@@ -5552,6 +5552,9 @@ const docTemplate = `{
                 "created": {
                     "type": "string"
                 },
+                "encrypted": {
+                    "type": "boolean"
+                },
                 "hasPreview": {
                     "type": "boolean"
                 },
@@ -5589,6 +5592,10 @@ const docTemplate = `{
                 "created": {
                     "description": "filesystem birth time, nil when unavailable",
                     "type": "string"
+                },
+                "encrypted": {
+                    "description": "whether the file is an FBQENC-encrypted container",
+                    "type": "boolean"
                 },
                 "files": {
                     "description": "files in the directory with optional metadata",
@@ -5687,6 +5694,10 @@ const docTemplate = `{
                     "description": "filesystem birth time, nil when unavailable",
                     "type": "string"
                 },
+                "encrypted": {
+                    "description": "whether the file is an FBQENC-encrypted container",
+                    "type": "boolean"
+                },
                 "hasPreview": {
                     "description": "whether the file has a thumbnail preview",
                     "type": "boolean"
@@ -5735,6 +5746,10 @@ const docTemplate = `{
                 "created": {
                     "description": "filesystem birth time, nil when unavailable",
                     "type": "string"
+                },
+                "encrypted": {
+                    "description": "whether the file is an FBQENC-encrypted container",
+                    "type": "boolean"
                 },
                 "files": {
                     "description": "files in the directory with optional metadata",
@@ -5790,6 +5805,10 @@ const docTemplate = `{
                 "created": {
                     "description": "filesystem birth time, nil when unavailable",
                     "type": "string"
+                },
+                "encrypted": {
+                    "description": "whether the file is an FBQENC-encrypted container",
+                    "type": "boolean"
                 },
                 "hasPreview": {
                     "description": "whether the file has a thumbnail preview",
@@ -6660,6 +6679,26 @@ const docTemplate = `{
                 }
             }
         },
+        "settings.QuotaPackage": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "limitBytes": {
+                    "description": "storage cap in bytes",
+                    "type": "integer"
+                },
+                "meter": {
+                    "description": "index_size (default) | accounted",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "plan slug, e.g. \"b2-50gb\"",
+                    "type": "string"
+                }
+            }
+        },
         "settings.QuotasConfig": {
             "type": "object",
             "properties": {
@@ -6803,6 +6842,13 @@ const docTemplate = `{
                 "numImageProcessors": {
                     "description": "number of concurrent image processing jobs used to create previews, default is 4.",
                     "type": "integer"
+                },
+                "quotaPackages": {
+                    "description": "QuotaPackages maps external product/plan slugs (e.g. the FOSSBilling\nproduct config.storage value) to storage quotas. External provisioning\napplies them via ` + "`" + `user scope-sync --quota-package` + "`" + ` / ` + "`" + `b2 provision\n--quota-package` + "`" + ` so upgrades/downgrades only need the slug.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/settings.QuotaPackage"
+                    }
                 },
                 "searchResultsLimit": {
                     "description": "maximum requested search results across all sources (default: 1000); quick search defaults to 100, advanced search to 500; size viewer remains limited to 200",
@@ -7424,6 +7470,9 @@ const docTemplate = `{
                 "enableOnlyOffice": {
                     "type": "boolean"
                 },
+                "encShare": {
+                    "$ref": "#/definitions/share.ShareEncryption"
+                },
                 "enforceDarkLightMode": {
                     "description": "\"dark\" or \"light\"",
                     "type": "string"
@@ -7532,6 +7581,32 @@ const docTemplate = `{
                 }
             }
         },
+        "share.ShareEncryption": {
+            "type": "object",
+            "properties": {
+                "iterations": {
+                    "type": "integer"
+                },
+                "kdf": {
+                    "type": "string"
+                },
+                "kdfId": {
+                    "type": "integer"
+                },
+                "salt": {
+                    "type": "string"
+                },
+                "verifier": {
+                    "type": "string"
+                },
+                "wrapNonce": {
+                    "type": "string"
+                },
+                "wrappedKey": {
+                    "type": "string"
+                }
+            }
+        },
         "share.ShareFrontend": {
             "type": "object",
             "properties": {
@@ -7597,6 +7672,9 @@ const docTemplate = `{
                 },
                 "enableOnlyOffice": {
                     "type": "boolean"
+                },
+                "encShare": {
+                    "$ref": "#/definitions/share.ShareEncryption"
                 },
                 "enforceDarkLightMode": {
                     "description": "\"dark\" or \"light\"",
@@ -7769,6 +7847,9 @@ const docTemplate = `{
                 "enableOnlyOffice": {
                     "type": "boolean"
                 },
+                "encShare": {
+                    "$ref": "#/definitions/share.ShareEncryption"
+                },
                 "enforceDarkLightMode": {
                     "description": "\"dark\" or \"light\"",
                     "type": "string"
@@ -7924,6 +8005,10 @@ const docTemplate = `{
                 },
                 "downloadChunkSizeMb": {
                     "type": "integer"
+                },
+                "encryptUploads": {
+                    "description": "client-side FBQENC encryption for uploads",
+                    "type": "boolean"
                 },
                 "maxConcurrentUpload": {
                     "type": "integer"

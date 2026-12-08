@@ -73,9 +73,10 @@ func recaptchaSettings(pwd settings.PasswordAuthConfig) (enabled bool, host, key
 // spaContentSecurityPolicy restricts only scripts. srcdoc preview frames inherit
 // this header, blocking inline scripts without limiting frames, images, or API calls.
 // worker-src blob: is required for Ace editor web workers (analytics/config preview).
+// 'wasm-unsafe-eval' permits WebAssembly compilation (Argon2id KDF via hash-wasm).
 func spaContentSecurityPolicy(nonce string) string {
 	policy := fmt.Sprintf(
-		"script-src 'self' 'nonce-%s' https://cdn.jsdelivr.net https://www.google.com https://www.gstatic.com",
+		"script-src 'self' 'nonce-%s' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.google.com https://www.gstatic.com",
 		nonce,
 	)
 	for _, origin := range onlyOfficeScriptSrcOrigins() {

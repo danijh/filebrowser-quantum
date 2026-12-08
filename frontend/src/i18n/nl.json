@@ -1212,5 +1212,32 @@
   },
   "pwa": {
     "install": "App installeren"
+  },
+  "encryption": {
+    "encryptedBadge": "Versleuteld",
+    "encryptUploads": "Uploads versleutelen",
+    "encryptUploadsDescription": "Versleutel bestanden aan de clientzijde voordat ze worden geüpload (FBQENC). De server slaat alleen versleutelde tekst op.",
+    "masterKeyNewHint": "Maak een hoofdwachtwoord aan voor bestandsversleuteling aan de kant van de client. Dit wachtwoord kan niet worden hersteld — bewaar het op een veilige plek.",
+    "masterKeyUnlockHint": "Voer uw hoofdwachtwoord in om dit bestand te ontsleutelen.",
+    "passphrase": "Toegangszin",
+    "passphraseConfirm": "Bevestig de wachtwoordzin",
+    "passphraseMismatch": "De wachtzinnen komen niet overeen",
+    "passphraseTooShort": "De wachtwoordzin moet uit minimaal 8 tekens bestaan",
+    "wrongPassphrase": "Onjuiste wachtzin",
+    "masterKeyTitle": "Versleuteling",
+    "previewDecryptFailed": "Dit bestand kon niet worden gedecodeerd voor een voorbeeldweergave",
+    "previewTruncated": "Voorbeeld is ingekort — download het bestand voor de volledige inhoud.",
+    "masterKeyExportHint": "Exporteer je versleutelingssleutel-envelop om versleutelde bestanden in een andere browser of op een ander apparaat te ontgrendelen. Deze blijft beveiligd met je wachtwoordzin.",
+    "exportKey": "Exportsleutel",
+    "importKey": "Importcode",
+    "keyExported": "Hoofdsleutel geëxporteerd",
+    "keyImported": "Hoofdsleutel geïmporteerd",
+    "keyImportFailed": "De geïmporteerde hoofdsleutel kon niet worden opgeslagen",
+    "noMasterKey": "Er is geen hoofdsleutel gevonden — versleutel eerst een bestand",
+    "invalidKeyFile": "Ongeldig hoofdbestandsbestand",
+    "sharePassphrase": "De decoderingswachtwoordzin delen (optioneel)",
+    "sharePassphraseHint": "Als dit is ingesteld, moeten ontvangers deze wachtzin invoeren om het bestand te ontsleutelen. Laat het veld leeg om de onversleutelde container te delen.",
+    "shareKeyUnlockHint": "Voer de wachtzin in om dit bestand te ontsleutelen.",
+    "editorNotice": "Dit bestand is versleuteld — je wijzigingen worden bij het opslaan opnieuw versleuteld."
   }
 }

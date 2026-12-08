@@ -9,6 +9,7 @@ import "./css/styles.css";
 import { initPwaInstall } from "@/utils/pwaInstall.js";
 import { defaultDarkMode, syncDocumentTheme } from "@/utils/theme.js";
 import { initViewportLayoutListener } from "@/utils/viewport.js";
+import "@/utils/crypto/registerPrompts.js";
 
 initPwaInstall();
 initViewportLayoutListener();

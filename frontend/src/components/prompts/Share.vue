@@ -144,6 +144,18 @@
           </button>
         </div>
         <input v-else class="input" type="password" autocomplete="new-password" v-model.trim="password" />
+        <div v-if="isEncryptedShareItem" class="enc-share-section">
+          <p>
+            {{ $t("encryption.sharePassphrase") }}
+            <HelpTooltipIcon :text="$t('encryption.sharePassphraseHint')" />
+          </p>
+          <input
+            class="input"
+            type="password"
+            autocomplete="new-password"
+            v-model.trim="encPassphrase"
+          />
+        </div>
         <ShareOptionsForm
           v-model="shareForm"
           :enforced="shareEnforced"
@@ -202,6 +214,19 @@ import {
 } from "@/utils/quotaUnits";
 import { applyShareDefaultsToForm } from "@/utils/shareDefaultsForm";
 import ExpandDropdown from "@/components/settings/ExpandDropdown.vue";
+import { getApiPath } from "@/utils/url";
+import {
+  HEADER_SIZE,
+  isEncryptedItem,
+  parseHeader,
+  unwrapFileKey,
+  wrapRawFileKey,
+} from "@/utils/crypto/fbqenc";
+import {
+  bytesToBase64,
+  createShareKey,
+  ensureMasterKey,
+} from "@/utils/crypto/masterKey";
 //import ViewMode from "@/components/settings/ViewMode.vue";
 
 export default {
@@ -293,6 +318,7 @@ export default {
       savedPath: null,
       pathExists: true,
       isChangingPassword: false,
+      encPassphrase: "",
       /** Set while a pathPicker for banner/favicon is open; cleared on select/cancel. */
       pendingBannerFaviconContextId: null,
       filePickerField: null, // 'banner' or 'favicon'
@@ -307,6 +333,9 @@ export default {
     }
   },
   computed: {
+    isEncryptedShareItem() {
+      return !this.item?.isDir && isEncryptedItem(this.item);
+    },
     quotaLimitBytes() {
       if (!this.quotaEnabled) return 0;
       return bytesFromCustomAmount(this.quotaCustomAmount, this.quotaCustomUnit);
@@ -647,6 +676,53 @@ export default {
       this.allowReplacements = false;
       this.enableOnlyOffice = false;
     },
+    /**
+     * Builds the `encShare` bundle for an FBQENC file: unwraps the per-file
+     * key with the owner's master key, then re-wraps it under a KEK derived
+     * from the share passphrase. Chunk ciphertext stays untouched — only the
+     * 128-byte header wrap differs (ENCRYPTION_FORMAT.md §4.2).
+     */
+    async buildShareEncryption() {
+      const scope = `user:${state.user?.username || "default"}`;
+      const masterKek = await ensureMasterKey(scope);
+      const headerBytes = await this.fetchEncHeaderBytes();
+      const header = parseHeader(headerBytes);
+      const fileKey = await unwrapFileKey(masterKek, header);
+      const shareKey = await createShareKey(this.encPassphrase);
+      const { wrapNonce, wrappedKey } = await wrapRawFileKey(shareKey.kek, header, fileKey);
+      return {
+        kdf: shareKey.kdf,
+        kdfId: shareKey.kdfId,
+        iterations: shareKey.iterations,
+        salt: shareKey.salt,
+        wrapNonce: bytesToBase64(wrapNonce),
+        wrappedKey: bytesToBase64(wrappedKey),
+        verifier: shareKey.verifier,
+      };
+    },
+    async fetchEncHeaderBytes() {
+      const params = {
+        file: this.item.path,
+        source: this.item.source,
+        sessionId: state.sessionId,
+      };
+      const apiPath = getApiPath("resources/download", params, false, false);
+      const response = await fetch(window.origin + apiPath, {
+        credentials: "same-origin",
+        headers: {
+          sessionId: state.sessionId,
+          Range: `bytes=0-${HEADER_SIZE - 1}`,
+        },
+      });
+      if (!response.ok) {
+        throw new Error(`Gagal membaca header file terenkripsi (HTTP ${response.status})`);
+      }
+      const buf = await response.arrayBuffer();
+      if (buf.byteLength < HEADER_SIZE) {
+        throw new Error("File terenkripsi terlalu kecil / rusak");
+      }
+      return new Uint8Array(buf, 0, HEADER_SIZE);
+    },
     async copyToClipboard(text) {
       await copyToClipboard(text);
     },
@@ -731,6 +807,16 @@ export default {
           payload.enableOnlyOffice = false;
         }
 
+        if (this.isEncryptedShareItem) {
+          const existingBundle = this.link?.encShare || this.editingLink?.encShare;
+          if (this.encPassphrase) {
+            payload.encShare = await this.buildShareEncryption();
+          } else if (existingBundle) {
+            // Keep the previous bundle when editing without a new passphrase.
+            payload.encShare = existingBundle;
+          }
+        }
+
         await shareApi.create(payload);
 
         if (this.isEditMode) {
@@ -746,6 +832,7 @@ export default {
         this.time = "";
         this.unit = "hours";
         this.password = "";
+        this.encPassphrase = "";
         this.isChangingPassword = false;
 
         this.listing = true;
@@ -1105,6 +1192,10 @@ export default {
 /* Prevent inputs from expanding to container height during expand transition */
 .input {
   height: auto;
+}
+
+.enc-share-section {
+  margin-top: 0.75em;
 }
 
 .password-change-section {

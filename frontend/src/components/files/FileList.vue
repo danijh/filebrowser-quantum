@@ -59,6 +59,7 @@
         :showLimitedOptions="true"
         :inlinePin="true"
         :pinned="item.pinned"
+        :encrypted="!!item.originalItem?.encrypted"
         @click.prevent="(event) => handleItemClick(item, index, event)"
         @dblclick.prevent="(event) => handleItemDblClick(item, index, event)"
       />

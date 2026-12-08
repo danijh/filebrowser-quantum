@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "Lagringskvoten har överskridits"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "Krypterad",
+    "encryptUploads": "Kryptera uppladdningar",
+    "encryptUploadsDescription": "Kryptera filer på klientsidan innan de laddas upp (FBQENC). Servern lagrar endast krypterad text.",
+    "masterKeyNewHint": "Skapa en huvudlösenfras för filkryptering på klientsidan. Den går inte att återställa – förvara den på ett säkert sätt.",
+    "masterKeyUnlockHint": "Ange din huvudlösenfras för att dekryptera den här filen.",
+    "passphrase": "Lösenordsfras",
+    "passphraseConfirm": "Bekräfta lösenordsfrasen",
+    "passphraseMismatch": "Lösenfraserna stämmer inte överens",
+    "passphraseTooShort": "Lösenordsfrasen måste bestå av minst 8 tecken",
+    "wrongPassphrase": "Felaktig lösenfras",
+    "masterKeyTitle": "Kryptering",
+    "previewDecryptFailed": "Det gick inte att dekryptera den här filen för förhandsgranskning",
+    "previewTruncated": "Förhandsvisningen är avkortad – ladda ner filen för att se hela innehållet.",
+    "masterKeyExportHint": "Exportera ditt krypteringsnyckelkuvert för att låsa upp krypterade filer i en annan webbläsare eller på en annan enhet. Det är fortfarande skyddat av din lösenfras.",
+    "exportKey": "Exportnyckel",
+    "importKey": "Importnyckel",
+    "keyExported": "Huvudnyckel exporterad",
+    "keyImported": "Huvudnyckel importerad",
+    "keyImportFailed": "Det gick inte att spara den importerade huvudnyckeln",
+    "noMasterKey": "Ingen huvudnyckel hittades – kryptera en fil först",
+    "invalidKeyFile": "Ogiltig huvudnyckelfil",
+    "sharePassphrase": "Dela lösenordet för dekryptering (valfritt)",
+    "sharePassphraseHint": "Om detta fält är ifyllt måste mottagarna ange denna lösenfras för att dekryptera filen. Lämna fältet tomt om du vill dela den obearbetade krypterade behållaren.",
+    "shareKeyUnlockHint": "Ange delningslösenordet för att dekryptera den här filen.",
+    "editorNotice": "Den här filen är krypterad – dina ändringar kommer att krypteras på nytt när du sparar."
   }
 }

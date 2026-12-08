@@ -45,7 +45,7 @@ func appendNameGlobSQL(query string, args []interface{}, patterns []string, join
 // Returns rows that can be iterated to scan search results.
 func (db *IndexDB) SearchItems(source string, scope string, largest bool, nameGlobPatterns []string, nameGlobPatternsAnd, caseExact bool) (*sql.Rows, error) {
 	query := `
-		SELECT path, name, size, created_time, mod_time, type, is_dir, has_preview
+		SELECT path, name, size, created_time, mod_time, type, is_dir, has_preview, encrypted
 		FROM index_items
 		WHERE source = ?
 	`
@@ -78,7 +78,7 @@ func (db *IndexDB) SearchItemsMultiSource(sources []string, sourceScopes map[str
 	}
 
 	query := `
-		SELECT source, path, name, size, created_time, mod_time, type, is_dir, has_preview
+		SELECT source, path, name, size, created_time, mod_time, type, is_dir, has_preview, encrypted
 		FROM index_items
 	`
 	args := []interface{}{}

@@ -58,11 +58,13 @@
       <!-- For list/compact pin inside .name (inline), or if inlinePin is true (like on FileList) -->
       <p v-if="isListMode || inlinePin" class="name">
         <span :title="nameTitle">{{ displayName }}</span>
+        <i v-if="encrypted" class="material-symbols encrypted-indicator" :title="$t('encryption.encryptedBadge')">lock</i>
         <i v-if="isPinned" class="material-symbols pinned-indicator">push_pin</i>
       </p>
       <!-- For other views pin is separate -->
       <p v-else class="name">
         <span :title="nameTitle">{{ displayName }}</span>
+        <i v-if="encrypted" class="material-symbols encrypted-indicator" :title="$t('encryption.encryptedBadge')">lock</i>
       </p>
       <p class="size" :data-order="humanSize">{{ humanSize }}</p>
       <p class="modified" :title="modifiedTitle"><time :datetime="modified">{{ formattedTime }}</time></p>
@@ -243,6 +245,10 @@ export default {
       default: false,
     },
     pinned: {
+      type: Boolean,
+      default: false,
+    },
+    encrypted: {
       type: Boolean,
       default: false,
     },

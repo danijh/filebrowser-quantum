@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "Quota de armazenamento excedida"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "Encriptado",
+    "encryptUploads": "Encriptar os ficheiros enviados",
+    "encryptUploadsDescription": "Encriptar os ficheiros no lado do cliente antes do envio (FBQENC). O servidor armazena apenas texto encriptado.",
+    "masterKeyNewHint": "Crie uma frase-passe principal para a encriptação de ficheiros do lado do cliente. Esta não pode ser recuperada — guarde-a num local seguro.",
+    "masterKeyUnlockHint": "Introduza a sua frase-passe principal para descodificar este ficheiro.",
+    "passphrase": "Frase-passe",
+    "passphraseConfirm": "Confirmar frase-passe",
+    "passphraseMismatch": "As frases-passe não coincidem",
+    "passphraseTooShort": "A frase-passe deve ter, pelo menos, 8 caracteres",
+    "wrongPassphrase": "Senha incorreta",
+    "masterKeyTitle": "Encriptação",
+    "previewDecryptFailed": "Não foi possível descodificar este ficheiro para visualização",
+    "previewTruncated": "Pré-visualização truncada — descarregue o ficheiro para ver o conteúdo completo.",
+    "masterKeyExportHint": "Exporte o seu envelope de chave de encriptação para desbloquear ficheiros encriptados noutro navegador ou dispositivo. Continua protegido pela sua frase-passe.",
+    "exportKey": "Chave de exportação",
+    "importKey": "Chave de importação",
+    "keyExported": "Chave-mestra exportada",
+    "keyImported": "Chave-mestra importada",
+    "keyImportFailed": "Não foi possível guardar a chave mestra importada",
+    "noMasterKey": "Não foi encontrada nenhuma chave mestra — encripte primeiro um ficheiro",
+    "invalidKeyFile": "Ficheiro de chave mestra inválido",
+    "sharePassphrase": "Partilhar a frase-passe de desencriptação (opcional)",
+    "sharePassphraseHint": "Se estiver definida, os destinatários terão de introduzir esta frase-passe para descodificar o ficheiro. Deixe em branco para partilhar o contentor encriptado tal como está.",
+    "shareKeyUnlockHint": "Introduza a frase-passe da partilha para descodificar este ficheiro.",
+    "editorNotice": "Este ficheiro está encriptado — as suas alterações serão novamente encriptadas quando guardar."
   }
 }

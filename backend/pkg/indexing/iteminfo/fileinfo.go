@@ -1,10 +1,22 @@
 package iteminfo
 
 import (
+	"strings"
 	"time"
 
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 )
+
+// EncryptedContainerExt is the filename suffix appended to client-side
+// encrypted (FBQENC) files. See ENCRYPTION_FORMAT.md.
+const EncryptedContainerExt = ".enc"
+
+// IsEncryptedName reports whether name marks an FBQENC-encrypted container.
+// The index DB flag is derived from this; magic bytes remain the authoritative
+// check at decrypt time.
+func IsEncryptedName(name string) bool {
+	return strings.HasSuffix(strings.ToLower(name), EncryptedContainerExt)
+}
 
 type ItemInfo struct {
 	Name       string     `json:"name"`               // name of the file
@@ -15,6 +27,7 @@ type ItemInfo struct {
 	Hidden     bool       `json:"hidden"`             // whether the file is hidden
 	HasPreview bool       `json:"hasPreview"`         // whether the file has a thumbnail preview
 	IsShared   bool       `json:"isShared,omitempty"` // whether the file or folder is shared
+	Encrypted  bool       `json:"encrypted,omitempty"` // whether the file is an FBQENC-encrypted container
 }
 
 // ExtendedItemInfo extends ItemInfo with optional metadata that's only populated on-demand

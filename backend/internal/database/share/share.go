@@ -4,6 +4,20 @@ import (
 	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
 )
 
+// ShareEncryption is the FBQENC share bundle stored in share_settings JSON
+// (ENCRYPTION_FORMAT.md §4.2). It wraps the per-file key under a KEK derived
+// from a share passphrase, letting recipients decrypt without the owner's
+// master key. All key material stays encrypted — safe to expose publicly.
+type ShareEncryption struct {
+	Kdf        string `json:"kdf,omitempty"`
+	KdfID      int    `json:"kdfId,omitempty"`
+	Iterations int    `json:"iterations,omitempty"`
+	Salt       string `json:"salt,omitempty"`
+	WrapNonce  string `json:"wrapNonce,omitempty"`
+	WrappedKey string `json:"wrappedKey,omitempty"`
+	Verifier   string `json:"verifier,omitempty"`
+}
+
 // FrontendShareInfo is share presentation and behavior for visitors (stored in share_settings JSON).
 type FrontendShareInfo struct {
 	ShareTheme           string              `json:"shareTheme,omitempty"`
@@ -39,6 +53,7 @@ type FrontendShareInfo struct {
 	SourceURL            string              `json:"sourceURL,omitempty"`
 	CanEditShare         bool                `json:"canEditShare,omitempty"`
 	SingleFileShare      bool                `json:"singleFileShare,omitempty"`
+	EncShare             *ShareEncryption    `json:"encShare,omitempty"`
 }
 
 // ShareLimits are bandwidth, access, and banner settings stored in share_settings JSON.

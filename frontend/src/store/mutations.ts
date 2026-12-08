@@ -570,7 +570,8 @@ export const mutations = {
           uploadChunkSizeMb: 5,
           uploadStallTimeoutSeconds: 10,
           downloadChunkSizeMb: 0,
-          clearAll: false
+          clearAll: false,
+          encryptUploads: false
         };
       } else {
         // Ensure each property has a default if missing
@@ -589,6 +590,9 @@ export const mutations = {
         }
         if (state.user.fileLoading.downloadChunkSizeMb === undefined) {
           state.user.fileLoading.downloadChunkSizeMb = 0;
+        }
+        if (state.user.fileLoading.encryptUploads === undefined) {
+          state.user.fileLoading.encryptUploads = false;
         }
       }
 

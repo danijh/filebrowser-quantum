@@ -1212,5 +1212,32 @@
     "errors": {
       "exceeded": "儲存空間已超過配額"
     }
+  },
+  "encryption": {
+    "encryptedBadge": "已加密",
+    "encryptUploads": "加密上傳檔案",
+    "encryptUploadsDescription": "在上傳前於客戶端加密檔案（FBQENC）。伺服器僅儲存密文。",
+    "masterKeyNewHint": "請為客戶端檔案加密建立一個主密碼。此密碼無法恢復，請妥善保管。",
+    "masterKeyUnlockHint": "請輸入您的主密碼短語以解密此檔案。",
+    "passphrase": "密碼短語",
+    "passphraseConfirm": "確認密碼短語",
+    "passphraseMismatch": "密碼短語不符",
+    "passphraseTooShort": "密碼短語必須至少有 8 個字元",
+    "wrongPassphrase": "密碼短語不正確",
+    "masterKeyTitle": "加密",
+    "previewDecryptFailed": "無法解密此檔案以進行預覽",
+    "previewTruncated": "預覽內容已截斷 — 請下載檔案以查看完整內容。",
+    "masterKeyExportHint": "將您的加密金鑰封套匯出，以便在另一瀏覽器或裝置上解鎖加密檔案。該封套仍受您的密碼短語保護。",
+    "exportKey": "匯出金鑰",
+    "importKey": "匯入金鑰",
+    "keyExported": "已匯出主金鑰",
+    "keyImported": "已匯入主金鑰",
+    "keyImportFailed": "無法儲存匯入的主金鑰",
+    "noMasterKey": "未找到主金鑰 — 請先加密檔案",
+    "invalidKeyFile": "主金鑰檔案無效",
+    "sharePassphrase": "分享解密密碼 (可選)",
+    "sharePassphraseHint": "若已設定，收件者必須輸入此密碼短語才能解密該檔案。若留空，則會分享未經解密的原始加密容器。",
+    "shareKeyUnlockHint": "請輸入共用密碼以解密此檔案。",
+    "editorNotice": "此檔案已加密 — 儲存時，您的變更內容將會被重新加密。"
   }
 }

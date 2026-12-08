@@ -26,6 +26,9 @@
           <ToggleSwitch class="item" v-model="clearAll" @change="updateUploadSettings"
             :name="$t('fileLoading.clearAll')"
             :description="$t('fileLoading.clearAllDescription')" />
+          <ToggleSwitch class="item" v-model="encryptUploads"
+            :name="$t('encryption.encryptUploads')"
+            :description="$t('encryption.encryptUploadsDescription')" />
         </div>
       </SettingsItem>
       <div class="upload-prompt" :class="{ dropping: isDragging }"
@@ -254,6 +257,21 @@ export default {
     const maxConcurrentUpload = ref(state.user.fileLoading?.maxConcurrentUpload);
     const uploadChunkSizeMb = ref(state.user.fileLoading?.uploadChunkSizeMb);
     const clearAll = ref(state.user.fileLoading?.clearAll || false);
+    const encryptUploads = computed({
+      get: () => uploadManager.encryptUploads ?? !!state.user.fileLoading?.encryptUploads,
+      set: (v) => {
+        const enabled = !!v;
+        uploadManager.encryptUploads = enabled;
+        const data = {
+          ...state.user,
+          fileLoading: {
+            ...(state.user.fileLoading || {}),
+            encryptUploads: enabled,
+          },
+        };
+        void mutations.updateCurrentUser(data);
+      },
+    });
 
     const updateUploadSettings = async () => {
       try {
@@ -263,6 +281,7 @@ export default {
             maxConcurrentUpload: maxConcurrentUpload.value,
             uploadChunkSizeMb: uploadChunkSizeMb.value,
             clearAll: clearAll.value,
+            encryptUploads: encryptUploads.value,
           },
         };
         void mutations.updateCurrentUser(data);
@@ -686,6 +705,7 @@ export default {
       maxConcurrentUpload,
       uploadChunkSizeMb,
       clearAll,
+      encryptUploads,
       getStatusText,
       getHelpText,
       fileTypeInfo,

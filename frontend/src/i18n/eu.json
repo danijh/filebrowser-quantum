@@ -1212,5 +1212,32 @@
   },
   "pwa": {
     "install": "Instalatu aplikazioa"
+  },
+  "encryption": {
+    "encryptedBadge": "Zifratuta",
+    "encryptUploads": "Igoerak zifratu",
+    "encryptUploadsDescription": "Igo aurretik, zifratu fitxategiak bezero-aldetik (FBQENC). Zerbitzariak soilik zifratutako testua gordetzen du.",
+    "masterKeyNewHint": "Sortu bezero-aldiko fitxategi-zifraketarako pasahitz nagusi bat. Ezinezkoa da berreskuratzea — gorde modu seguruan.",
+    "masterKeyUnlockHint": "Sartu zure pasahitz nagusia fitxategi hau deszifratzeko.",
+    "passphrase": "Pasahitza",
+    "passphraseConfirm": "Pasahitz-esaldia berretsi",
+    "passphraseMismatch": "Pasahitz-adierazpenak ez datoz bat",
+    "passphraseTooShort": "Pasahitza gutxienez 8 karakterez osatua izan behar da.",
+    "wrongPassphrase": "Pasahitz okerra",
+    "masterKeyTitle": "Zifratzea",
+    "previewDecryptFailed": "Ezinezkoa izan da fitxategi hau aurrebistarako deskifratzea.",
+    "previewTruncated": "Aurreikuspen laburra — deskargatu fitxategia eduki osoa ikusteko.",
+    "masterKeyExportHint": "Exportatu zure enkriptazio-gakoen gutun-azla beste nabigatzaile edo gailu batean fitxategi enkriptatuak desblokeatzeko. Oraindik zure pasahitz-esaldiaren bidez babestuta dago.",
+    "exportKey": "Exportatu gakoa",
+    "importKey": "Inportatu gakoa",
+    "keyExported": "Gako nagusia esportatu da",
+    "keyImported": "Gako nagusia inportatu da",
+    "keyImportFailed": "Inportatutako nagusi giltza ezin izan da gorde",
+    "noMasterKey": "Ez da giltza nagusirik aurkitu — lehenik zifratu fitxategia",
+    "invalidKeyFile": "Gako nagusi fitxategi baliogabea",
+    "sharePassphrase": "Partekatu deszifratze pasahitza (aukerakoa)",
+    "sharePassphraseHint": "Ezarrita badago, hartzaileek pasahitz-esaldia sartu behar dute fitxategia deszifratzeko. Utzi hutsik edukiontzi kriptatua gordetzeko.",
+    "shareKeyUnlockHint": "Sartu partekatze-pasahitza fitxategi hau deszifratzeko.",
+    "editorNotice": "Fitxategi hau enkriptatuta dago — zure aldaketak gordean berriro enkriptatuko dira."
   }
 }

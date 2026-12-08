@@ -348,6 +348,7 @@ type FileLoading struct {
 	ClearAll                  bool `json:"clearAll"`
 	DownloadChunkSize         int  `json:"downloadChunkSizeMb"`
 	UploadStallTimeoutSeconds int  `json:"uploadStallTimeoutSeconds"` // seconds without progress before an upload is paused, 0 uses the default (10)
+	EncryptUploads            bool `json:"encryptUploads"`             // client-side FBQENC encryption for uploads
 }
 
 // SidebarLink represents a customizable link in the sidebar.

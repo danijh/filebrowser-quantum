@@ -600,7 +600,7 @@ const EMPTY_MIME_TYPE_INFO = {
 };
 
 function toTypeInfo(entry) {
-  return { classes: entry.classes, materialSymbol: entry.materialSymbol, simpleType: entry.simpleType };
+  return { classes: entry.classes, materialSymbol: entry.materialSymbol, simpleType: entry.simpleType, mimeType: entry.mimeTypes?.[0] };
 }
 
 const MIME_EXACT_INDEX = new Map();

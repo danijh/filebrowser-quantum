@@ -625,11 +625,12 @@ func (idx *Index) getFileInfoFromContext(ctx *PathContext, isIndexable bool) (*i
 	fileInfo := &iteminfo.FileInfo{
 		Path: ctx.IndexPath,
 		ItemInfo: iteminfo.ItemInfo{
-			Name:    ctx.BaseName,
-			Size:    size,
-			Created: getCreatedTime(ctx.FileInfo, ctx.RealPath),
-			ModTime: ctx.FileInfo.ModTime(),
-			Hidden:  ctx.IsHidden,
+			Name:       ctx.BaseName,
+			Size:       size,
+			Created:    getCreatedTime(ctx.FileInfo, ctx.RealPath),
+			ModTime:    ctx.FileInfo.ModTime(),
+			Hidden:     ctx.IsHidden,
+			Encrypted:  iteminfo.IsEncryptedName(ctx.BaseName),
 		},
 	}
 	fileInfo.DetectType(ctx.RealPath, false)
@@ -804,10 +805,11 @@ func (idx *Index) GetFsInfoCore(indexPath string, opts Options) (*iteminfo.FileI
 		fileInfo := &iteminfo.FileInfo{
 			Path: indexPath,
 			ItemInfo: iteminfo.ItemInfo{
-				Name:    baseName,
-				Size:    int64(realSize),
-				Created: getCreatedTime(dirInfo, realPath),
-				ModTime: dirInfo.ModTime(),
+				Name:      baseName,
+				Size:      int64(realSize),
+				Created:   getCreatedTime(dirInfo, realPath),
+				ModTime:   dirInfo.ModTime(),
+				Encrypted: iteminfo.IsEncryptedName(baseName),
 			},
 		}
 		fileInfo.DetectType(realPath, false)
@@ -964,10 +966,11 @@ func (idx *Index) processFileItem(file os.FileInfo, indexPath string, opts Optio
 
 	fullCombined := utils.JoinPathAsUnix(idx.Path, indexPath, file.Name())
 	itemInfo := &iteminfo.ItemInfo{
-		Name:    file.Name(),
-		Created: getCreatedTime(file, fullCombined),
-		ModTime: file.ModTime(),
-		Hidden:  IsHidden(fullCombined),
+		Name:       file.Name(),
+		Created:    getCreatedTime(file, fullCombined),
+		ModTime:    file.ModTime(),
+		Hidden:     IsHidden(fullCombined),
+		Encrypted:  iteminfo.IsEncryptedName(file.Name()),
 	}
 
 	// For API calls (non-recursive, no scanner), use appropriate size calculation
