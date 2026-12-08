@@ -888,7 +888,8 @@
     "recoveryRegenerate": "Generate new recovery code",
     "recoveryRemove": "Remove recovery code",
     "recoverySetupDone": "Recovery code saved",
-    "recoveryRemoved": "Recovery code removed"
+    "recoveryRemoved": "Recovery code removed",
+    "shareNoKey": "This file is encrypted and this share link does not include the decryption key."
   },
   "colors": {
     "red": "red",

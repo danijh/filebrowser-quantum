@@ -30,6 +30,16 @@
           </div>
         </div>
       </template>
+      <template v-else-if="encShareUnavailable">
+        <div class="enc-preview-state">
+          <div class="info">
+            <div class="title">
+              <i class="material-symbols">lock</i>
+              {{ $t("encryption.shareNoKey") }}
+            </div>
+          </div>
+        </div>
+      </template>
       <template v-else>
       <ExtendedImage v-if="showImage && !isTransitioning" :src="raw" @navigate-previous="navigatePrevious"
         @navigate-next="navigateNext" @close-preview="exitPreviewFromImageGesture" />
@@ -133,7 +143,7 @@ import {
 import { isPdfFile } from "@/utils/mediaFile";
 import { shouldUsePdfPreviewFallback } from "@/utils/pdfPreview.js";
 import { isEncryptedItem, encryptedDisplayName } from "@/utils/crypto/fbqenc.js";
-import { fetchDecryptedBlob } from "@/api/resources.js";
+import { fetchDecryptedBlob, fetchShareDecryptedBlob } from "@/api/resources.js";
 
 export default {
   name: "preview",
@@ -242,9 +252,20 @@ export default {
       }
       return getters.previewType();
     },
-    /** True when the current req is an FBQENC container viewed by an authenticated user. */
+    /** True when the current req is an FBQENC container that can be decrypted for preview. */
     encPreview() {
-      return !getters.isShare() && isEncryptedItem(state.req);
+      if (!isEncryptedItem(state.req)) return false;
+      // Share recipients can only decrypt when the share carries an encShare bundle.
+      if (getters.isShare()) return !!state.shareInfo?.encShare;
+      return true;
+    },
+    /** Share link points at an FBQENC file but has no decryption bundle. */
+    encShareUnavailable() {
+      return (
+        getters.isShare() &&
+        isEncryptedItem(state.req) &&
+        !state.shareInfo?.encShare
+      );
     },
     encDisplayName() {
       return encryptedDisplayName(state.req?.name || "");
@@ -528,7 +549,11 @@ export default {
       this.decryptAbort = new AbortController();
       this.encDecryptState = "loading";
       try {
-        const plain = await fetchDecryptedBlob(req, { signal: this.decryptAbort.signal });
+        const plain = getters.isShare()
+          ? await fetchShareDecryptedBlob(req, state.shareInfo.hash, {
+              signal: this.decryptAbort.signal,
+            })
+          : await fetchDecryptedBlob(req, { signal: this.decryptAbort.signal });
         if (state.req.path !== path) {
           return;
         }
