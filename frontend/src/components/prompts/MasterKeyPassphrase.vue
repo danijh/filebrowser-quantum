@@ -33,7 +33,7 @@
       />
     </div>
     <button
-      v-if="!isNew && !useRecovery"
+      v-if="!useRecovery"
       class="button button--flat mk-recovery-link"
       type="button"
       @click="mode = 'recovery'"
@@ -85,7 +85,7 @@ export default {
   },
   computed: {
     useRecovery() {
-      return !this.isNew && this.mode === "recovery";
+      return this.mode === "recovery";
     },
     hintKey() {
       if (this.useRecovery) return "encryption.recoveryCodeHint";
