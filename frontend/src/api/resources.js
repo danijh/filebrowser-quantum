@@ -773,9 +773,11 @@ export async function fetchDecryptedBlob(file, { signal, onProgress } = {}) {
   const url = window.origin + apiPath
 
   const kek = await ensureMasterKey(scope)
+  // No custom headers: S3 downloads 302 to a cross-origin presigned URL and
+  // any non-safelisted header would fail the CORS preflight. Auth rides on
+  // the same-origin session cookie; sessionId stays a query param.
   const response = await fetch(url, {
     credentials: "same-origin",
-    headers: { sessionId: state.sessionId },
     signal,
   })
   if (!response.ok || !response.body) {
@@ -801,7 +803,7 @@ export async function fetchRawBlob(file, shareHash = "") {
   const url = window.origin + apiPath
   const init = shareHash
     ? shareDownloadFetchInit("GET")
-    : { credentials: "same-origin", headers: { sessionId: state.sessionId } }
+    : { credentials: "same-origin" }
   const response = await fetch(url, init)
   if (!response.ok) {
     const body = (await readDownloadErrorBody(response)).trim()

@@ -709,19 +709,42 @@ export default {
       const apiPath = getApiPath("resources/download", params, false, false);
       const response = await fetch(window.origin + apiPath, {
         credentials: "same-origin",
-        headers: {
-          sessionId: state.sessionId,
-          Range: `bytes=0-${HEADER_SIZE - 1}`,
-        },
       });
-      if (!response.ok) {
+      if (!response.ok || !response.body) {
         throw new Error(`Gagal membaca header file terenkripsi (HTTP ${response.status})`);
       }
-      const buf = await response.arrayBuffer();
-      if (buf.byteLength < HEADER_SIZE) {
+      // No Range header: it is not CORS-safelisted, so the S3 presigned
+      // redirect would fail the preflight. Stream just the header bytes and
+      // cancel the rest of the body instead.
+      const reader = response.body.getReader();
+      const chunks = [];
+      let received = 0;
+      try {
+        while (received < HEADER_SIZE) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.byteLength;
+        }
+      } finally {
+        try {
+          await reader.cancel();
+        } catch {
+          // ignore
+        }
+      }
+      const buf = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) {
+        const take = Math.min(chunk.byteLength, HEADER_SIZE - offset);
+        buf.set(chunk.subarray(0, take), offset);
+        offset += take;
+        if (offset >= HEADER_SIZE) break;
+      }
+      if (buf.byteLength < HEADER_SIZE || offset < HEADER_SIZE) {
         throw new Error("File terenkripsi terlalu kecil / rusak");
       }
-      return new Uint8Array(buf, 0, HEADER_SIZE);
+      return buf.subarray(0, HEADER_SIZE);
     },
     async copyToClipboard(text) {
       await copyToClipboard(text);
@@ -810,7 +833,16 @@ export default {
         if (this.isEncryptedShareItem) {
           const existingBundle = this.link?.encShare || this.editingLink?.encShare;
           if (this.encPassphrase) {
-            payload.encShare = await this.buildShareEncryption();
+            try {
+              payload.encShare = await this.buildShareEncryption();
+            } catch (err) {
+              // Surface crypto/header failures — the outer catch skips
+              // errors that carry a message (assumed already notified).
+              if (err?.code !== "auth") {
+                notify.showErrorToast(err?.message || String(err));
+              }
+              throw err;
+            }
           } else if (existingBundle) {
             // Keep the previous bundle when editing without a new passphrase.
             payload.encShare = existingBundle;
