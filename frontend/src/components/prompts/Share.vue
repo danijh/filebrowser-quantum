@@ -836,9 +836,10 @@ export default {
             try {
               payload.encShare = await this.buildShareEncryption();
             } catch (err) {
-              // Surface crypto/header failures — the outer catch skips
-              // errors that carry a message (assumed already notified).
-              if (err?.code !== "auth") {
+              // Surface failures — the outer catch skips errors that carry a
+              // message (assumed already notified). Only a user cancel of the
+              // master-key prompt stays quiet.
+              if (err?.message !== "Dibatalkan pengguna") {
                 notify.showErrorToast(err?.message || String(err));
               }
               throw err;

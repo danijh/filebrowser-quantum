@@ -335,19 +335,42 @@ export async function deleteMasterEnvelope(scope) {
 
 const kekIdbKey = (scope) => `kek:${scope}`;
 
-export async function saveMasterKeyCrypto(scope, kek) {
+// Identifies which envelope a persisted CryptoKey belongs to. The nonce/salt
+// are random per key creation, so a mismatch means the stored key unwraps a
+// different master secret and must not be trusted.
+function envelopeId(envelope) {
+  if (!envelope) return "";
+  if (envelope.wrappedKey?.nonce) return `v2:${envelope.wrappedKey.nonce}`;
+  if (envelope.salt) return `v1:${envelope.salt}`;
+  return "";
+}
+
+export async function saveMasterKeyCrypto(scope, kek, envelope = null) {
   try {
-    await idbPut(kekIdbKey(scope), kek);
+    await idbPut(kekIdbKey(scope), {
+      kek,
+      env: envelopeId(envelope),
+    });
     return true;
   } catch {
     return false;
   }
 }
 
+// Returns { kek, env } or null. Legacy records that stored a bare CryptoKey
+// (pre envelope-binding) are rejected: they may belong to a rotated master
+// secret, and one passphrase/recovery unlock re-saves a bound record.
 export async function loadMasterKeyCrypto(scope) {
   try {
     const value = await idbGet(kekIdbKey(scope));
-    return value instanceof CryptoKey ? value : null;
+    if (
+      value &&
+      typeof value === "object" &&
+      value.kek instanceof CryptoKey
+    ) {
+      return { kek: value.kek, env: value.env || "" };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -707,15 +730,23 @@ export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
   const cached = getUnlockedKey(scope);
   if (cached) return cached;
 
+  let envelope = await loadMasterEnvelope(scope);
+  const envId = envelopeId(envelope);
+
   // Unlocked key persisted in IndexedDB — this device stays unlocked without
-  // re-asking the passphrase (or recovery code).
+  // re-asking the passphrase (or recovery code). Only trusted when it is
+  // bound to the current envelope (or no envelope exists to contradict it);
+  // a stale key from a rotated master secret is discarded so the passphrase
+  // flow can heal the state instead of failing every decrypt.
   const persisted = await loadMasterKeyCrypto(scope);
   if (persisted) {
-    cacheUnlockedKey(scope, persisted);
-    return persisted;
+    if (!envId || !persisted.env || persisted.env === envId) {
+      cacheUnlockedKey(scope, persisted.kek);
+      return persisted.kek;
+    }
+    await deleteMasterKeyCrypto(scope);
   }
 
-  let envelope = await loadMasterEnvelope(scope);
   if (!envelope && !createIfMissing) {
     throw new FbqencError("Master key belum diatur untuk user ini", "auth");
   }
@@ -737,7 +768,7 @@ export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
       if (result.recoveryWords) {
         const kek = await unlockWithRecoveryCode(scope, result.recoveryWords);
         cacheUnlockedKey(scope, kek);
-        await saveMasterKeyCrypto(scope, kek);
+        await saveMasterKeyCrypto(scope, kek, envelope);
         return kek;
       }
       if (!envelope) {
@@ -748,14 +779,14 @@ export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
           // Envelope only lives in memory for this session.
         }
         cacheUnlockedKey(scope, created.kek);
-        await saveMasterKeyCrypto(scope, created.kek);
+        await saveMasterKeyCrypto(scope, created.kek, envelope);
         // Offer recovery-code setup once; never blocks the upload.
         await offerRecoverySetup(scope, created.kek);
         return created.kek;
       }
       const kek = await unlockMasterKey(result.passphrase, envelope);
       cacheUnlockedKey(scope, kek);
-      await saveMasterKeyCrypto(scope, kek);
+      await saveMasterKeyCrypto(scope, kek, envelope);
       return kek;
     } catch (err) {
       if (err instanceof FbqencError && err.code === "auth" && attempt < 2) {
