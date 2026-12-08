@@ -49,6 +49,7 @@
         :name="$t('fileLoading.clearAll')"
         :description="$t('fileLoading.clearAllDescription')" />
       <ToggleSwitch class="item" v-model="localuser.fileLoading.encryptUploads" @change="updateSettings"
+        :disabled="encryptUploadsEnforced"
         :name="$t('encryption.encryptUploads')"
         :description="$t('encryption.encryptUploadsDescription')" />
     </div>
@@ -125,7 +126,7 @@
 <script>
 import { notify } from "@/notify";
 import HelpTooltipIcon from "@/components/HelpTooltipIcon.vue";
-import { state, mutations } from "@/store";
+import { state, mutations, getters } from "@/store";
 import ToggleSwitch from "@/components/settings/ToggleSwitch.vue";
 import {
   clearUnlockedKey,
@@ -164,11 +165,18 @@ export default {
     active() {
       return state.activeSettingsView === "fileLoading-main";
     },
+    encryptUploadsEnforced() {
+      return (
+        !getters.isAdmin() &&
+        !!state.enforcedUserDefaults?.fileLoading?.encryptUploads
+      );
+    },
   },
   mounted() {
     this.localuser = JSON.parse(JSON.stringify(state.user));
     this.refreshMasterKeyState();
     this.refreshRecoveryState();
+    void mutations.syncEnforcedUserDefaults();
     if (!this.localuser.fileLoading) {
       this.localuser.fileLoading = {};
     }
