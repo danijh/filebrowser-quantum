@@ -64,6 +64,7 @@ var fileLoadingJSONSubfields = map[string]string{
 	"uploadChunkSizeMb":         "fileLoading.uploadChunkSizeMb",
 	"downloadChunkSizeMb":       "fileLoading.downloadChunkSizeMb",
 	"uploadStallTimeoutSeconds": "fileLoading.uploadStallTimeoutSeconds",
+	"encryptUploads":            "fileLoading.encryptUploads",
 }
 
 // EnforcedPathsTouchedByUserJSONField returns enforcement paths a user JSON field name may affect.
