@@ -554,7 +554,8 @@ class UploadManager {
 
     // FBQENC client-side encryption: encrypt the whole file up front, then the
     // ciphertext flows through the normal chunked/presigned paths unchanged.
-    // Stored under `<name>.enc`; `upload.name` stays the display name.
+    // Stored under the original filename — the FBQENC magic marks it as
+    // encrypted; `upload.name` stays the display name.
     if (upload.encrypt && !getters.isShare()) {
       try {
         const scope = `user:${state.user?.username || "default"}`;
@@ -564,7 +565,6 @@ class UploadManager {
         upload.plaintextSize = upload.size;
         upload.file = encBlob;
         upload.size = encBlob.size;
-        upload.path = `${upload.path}.enc`;
         upload.encrypted = true;
       } catch (err) {
         this.clearProgressTimeout(upload.id);

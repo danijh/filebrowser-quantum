@@ -369,6 +369,11 @@ func processContent(info *iteminfo.ExtendedFileInfo, idx *indexing.Index, opts u
 	if isFolder {
 		return
 	}
+	if info.Encrypted {
+		// FBQENC ciphertext must not be fed to ffmpeg/tag/text extraction —
+		// the plaintext is only recoverable client-side.
+		return
+	}
 	if isVideo && !opts.Metadata {
 		return
 	}

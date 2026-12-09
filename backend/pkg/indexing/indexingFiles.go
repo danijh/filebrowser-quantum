@@ -630,7 +630,7 @@ func (idx *Index) getFileInfoFromContext(ctx *PathContext, isIndexable bool) (*i
 			Created:    getCreatedTime(ctx.FileInfo, ctx.RealPath),
 			ModTime:    ctx.FileInfo.ModTime(),
 			Hidden:     ctx.IsHidden,
-			Encrypted:  iteminfo.IsEncryptedName(ctx.BaseName),
+			Encrypted:  iteminfo.IsEncryptedName(ctx.BaseName) || iteminfo.SniffEncryptedFile(ctx.RealPath),
 		},
 	}
 	fileInfo.DetectType(ctx.RealPath, false)
@@ -809,7 +809,7 @@ func (idx *Index) GetFsInfoCore(indexPath string, opts Options) (*iteminfo.FileI
 				Size:      int64(realSize),
 				Created:   getCreatedTime(dirInfo, realPath),
 				ModTime:   dirInfo.ModTime(),
-				Encrypted: iteminfo.IsEncryptedName(baseName),
+				Encrypted: iteminfo.IsEncryptedName(baseName) || iteminfo.SniffEncryptedFile(realPath),
 			},
 		}
 		fileInfo.DetectType(realPath, false)
@@ -1003,6 +1003,13 @@ func (idx *Index) processFileItem(file os.FileInfo, indexPath string, opts Optio
 		itemInfo.Created = &created
 	}
 
+	// Encrypted containers may be stored under their original filename, so the
+	// `.enc` suffix alone is not authoritative — sniff the FBQENC magic for
+	// files whose name does not already mark them.
+	if !itemInfo.Encrypted {
+		itemInfo.Encrypted = idx.resolveEncryptedFlag(fullCombined, file, itemInfo.Size, cached)
+	}
+
 	// Extended attributes for files
 	bubblesUpHasPreview := false
 	if !opts.SkipExtendedAttrs {
@@ -1029,6 +1036,21 @@ func (idx *Index) processFileItem(file os.FileInfo, indexPath string, opts Optio
 	}
 
 	return itemInfo, itemInfo.Size, shouldCountSize, bubblesUpHasPreview
+}
+
+// resolveEncryptedFlag determines whether a file holds an FBQENC container
+// when its name lacks the legacy `.enc` suffix. Unchanged files reuse the
+// indexed flag (cached row or matching DB row); new/changed files are sniffed
+// via magic bytes — a small read, served as a range request on remote backends.
+func (idx *Index) resolveEncryptedFlag(fullCombined string, file os.FileInfo, size int64, cached *iteminfo.ItemInfo) bool {
+	if cached != nil {
+		return cached.Encrypted
+	}
+	if prev, ok := idx.GetReducedMetadata(fullCombined, false); ok &&
+		prev.Size == size && prev.ModTime.Equal(file.ModTime()) {
+		return prev.Encrypted
+	}
+	return iteminfo.SniffEncryptedFile(fullCombined)
 }
 
 // GetDirInfoCore is the consolidated implementation for both GetDirInfo and GetDirInfoViewableOnly.
@@ -1664,6 +1686,12 @@ func IsHidden(realPath string) bool {
 
 // setFilePreviewFlags determines if a file should have a preview based on its type
 func setFilePreviewFlags(fileInfo *iteminfo.ItemInfo, realPath string) {
+	if fileInfo.Encrypted {
+		// FBQENC ciphertext is opaque to the server; previews are produced
+		// client-side after decryption.
+		fileInfo.HasPreview = false
+		return
+	}
 	if fileInfo.Size == 0 {
 		return
 	}
