@@ -11,6 +11,12 @@ import {
 import { rejectUploadIfQuotaExceeded, isQuotaExceededError, extractQuotaErrorMessage } from "@/utils/uploadQuota.js";
 import { encryptBlob } from "@/utils/crypto/fbqenc.js";
 import { ensureMasterKey } from "@/utils/crypto/masterKey.js";
+import {
+  encThumbPath,
+  isThumbableFile,
+  makeEncryptedThumb,
+  syncEncThumbSidecar,
+} from "@/utils/crypto/encThumb.js";
 
 /**
  * Upload session token for isolating concurrent uploads to the same path.
@@ -539,6 +545,7 @@ class UploadManager {
       upload.status = "completed";
       upload.progress = 100;
       notifyUploadComplete(upload);
+      void syncEncThumbSidecar(upload);
     } catch (err) {
       await this.handleUploadError(upload, err);
     } finally {
@@ -560,6 +567,19 @@ class UploadManager {
       try {
         const scope = `user:${state.user?.username || "default"}`;
         const kek = await ensureMasterKey(scope);
+        // Encrypted thumbnail sidecar for supported images: a small FBQENC
+        // container uploaded as a hidden sibling after the main file lands.
+        upload.encThumbPath = encThumbPath(upload.path);
+        upload.encThumbBlob = null;
+        upload.clearEncThumb = false;
+        if (isThumbableFile(upload.file)) {
+          try {
+            upload.encThumbBlob = await makeEncryptedThumb(upload.file, kek);
+          } catch (err) {
+            console.debug("encrypted thumbnail generation failed:", err);
+            upload.clearEncThumb = true;
+          }
+        }
         const cipher = await encryptBlob(upload.file, kek);
         const encBlob = new Blob([cipher], { type: "application/octet-stream" });
         upload.plaintextSize = upload.size;
@@ -593,6 +613,7 @@ class UploadManager {
         upload.progress = 100;
         upload.connectionIssue = false;
         notifyUploadComplete(upload);
+        void syncEncThumbSidecar(upload);
         this.activeUploads--;
         upload.xhr = null;
         upload.xhrPromise = null;
@@ -647,6 +668,7 @@ class UploadManager {
         upload.progress = 100;
         upload.connectionIssue = false;
         notifyUploadComplete(upload);
+        void syncEncThumbSidecar(upload);
       } catch (err) {
         upload.awaitingServer = false;
         this.clearProgressTimeout(upload.id);
@@ -748,6 +770,7 @@ class UploadManager {
       upload.status = "completed";
       upload.progress = 100;
       notifyUploadComplete(upload);
+      void syncEncThumbSidecar(upload);
       upload.connectionIssue = false;
     }
 

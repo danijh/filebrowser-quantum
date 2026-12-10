@@ -214,7 +214,7 @@ export async function signalUploadPause(source, path, shareHash) {
   await fetchURL(apiPath, { method: 'POST' })
 }
 
-async function resourceAction(source, path, method, content) {
+async function resourceAction(source, path, method, content, notifyOnError = true) {
   if (!source || source === undefined || source === null) {
     throw new Error('no source provided')
   }
@@ -243,7 +243,9 @@ async function resourceAction(source, path, method, content) {
     }
     return response
   } catch (err) {
-    notify.showError(err.message || 'Error performing resource action')
+    if (notifyOnError) {
+      notify.showError(err.message || 'Error performing resource action')
+    }
     throw err
   }
 }
@@ -299,6 +301,22 @@ export async function put(source, path, content = '') {
   }
   // resourceAction already handles error notification, just propagate
   return await resourceAction(source, path, 'PUT', content)
+}
+
+// Quiet variants for best-effort sidecar operations (e.g. .fbqthumb): errors
+// propagate to the caller but are not surfaced as user-facing notifications.
+export async function putQuiet(source, path, content = '') {
+  if (!source) {
+    throw new Error('no source provided')
+  }
+  return await resourceAction(source, path, 'PUT', content, false)
+}
+
+export async function deleteQuiet(source, path) {
+  if (!source) {
+    throw new Error('no source provided')
+  }
+  return await resourceAction(source, path, 'DELETE', null, false)
 }
 
 export async function download(format, files, shareHash = "") {

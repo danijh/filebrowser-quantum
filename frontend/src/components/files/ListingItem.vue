@@ -37,7 +37,7 @@
         :active="isSelected"
         :thumbnailUrl="isThumbnailInView ? thumbnailUrl : ''"
         :filename="name"
-        :hasPreview="hasPreview"
+        :hasPreview="hasPreview || encThumbCandidate"
         :modified="modified"
         :path="path"
         :source="source"
@@ -121,7 +121,7 @@
         :mimetype="type"
         :thumbnailUrl="isThumbnailInView ? thumbnailUrl : ''"
         :filename="name"
-        :hasPreview="hasPreview"
+        :hasPreview="hasPreview || encThumbCandidate"
         :modified="modified"
         :created="created"
         :path="path"
@@ -175,6 +175,7 @@ import { notify } from "@/notify";
 import { goToItemNotificationButton } from "@/utils/notificationActions";
 import { notifyMoveCopyFailure } from "@/utils/appNotifications";
 import Icon from "@/components/files/Icon.vue";
+import { isThumbableType, getEncryptedThumbBlob } from "@/utils/crypto/encThumb.js";
 
 export default {
   name: "item",
@@ -193,6 +194,8 @@ export default {
       contextTimeout: null,
       observer: null,
       localSelected: false,
+      encThumbUrl: "",
+      encThumbLoading: false,
     };
   },
   props: {
@@ -344,7 +347,21 @@ export default {
       }
       return true;
     },
+    // FBQENC-encrypted image that may have a hidden .fbqthumb sidecar —
+    // rendered client-side after decrypt, never via the server preview API.
+    encThumbCandidate() {
+      return (
+        this.encrypted &&
+        !this.isDir &&
+        !getters.isShare() &&
+        globalVars.enableThumbs &&
+        isThumbableType(this.type)
+      );
+    },
     thumbnailUrl() {
+      if (this.encThumbCandidate) {
+        return this.encThumbUrl || "";
+      }
       if (!globalVars.enableThumbs) {
         return "";
       }
@@ -436,7 +453,7 @@ export default {
   },
   async mounted() {
     // Note: dragend listener moved to parent ListingView for better performance
-    if (!this.hasPreview) return;
+    if (!this.hasPreview && !this.encThumbCandidate) return;
 
     this.observer = new IntersectionObserver(this.handleIntersect, {
       root: null,
@@ -456,6 +473,10 @@ export default {
       this.observer = null;
     }
     // Note: dragend listener removed - handled by parent ListingView
+    if (this.encThumbUrl) {
+      URL.revokeObjectURL(this.encThumbUrl);
+      this.encThumbUrl = "";
+    }
   },
   methods: {
     /** @param {MouseEvent} event */
@@ -559,9 +580,29 @@ export default {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         this.isThumbnailInView = true;
+        if (this.encThumbCandidate) {
+          void this.loadEncThumb();
+        }
         if (this.observer) {
           this.observer.unobserve(entry.target);
         }
+      }
+    },
+    async loadEncThumb() {
+      if (this.encThumbLoading || this.encThumbUrl) return;
+      const source = this.source || state.req?.source;
+      const itemPath =
+        this.path ||
+        (state.req?.path && this.name ? url.joinPath(state.req.path, this.name) : "");
+      if (!source || !itemPath) return;
+      this.encThumbLoading = true;
+      try {
+        const blob = await getEncryptedThumbBlob(source, itemPath);
+        if (blob && !this.encThumbUrl) {
+          this.encThumbUrl = URL.createObjectURL(blob);
+        }
+      } finally {
+        this.encThumbLoading = false;
       }
     },
     /** @param {DragEvent} event */

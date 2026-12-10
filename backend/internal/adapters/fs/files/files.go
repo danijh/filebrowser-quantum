@@ -669,7 +669,11 @@ func DeleteFiles(source, boundIndexPath, indexPath string, isDir bool) error {
 
 	if index.Config.ResolvedRules.IndexingDisabled {
 		// Indexing disabled, just delete the file
-		return storage.RemoveAll(realPath)
+		err := storage.RemoveAll(realPath)
+		if err == nil && !isDir {
+			removeEncThumbSidecar(realPath)
+		}
+		return err
 	}
 
 	indexPath = index.MakeIndexPath(indexPath, isDir).String()
@@ -678,6 +682,9 @@ func DeleteFiles(source, boundIndexPath, indexPath string, isDir bool) error {
 	err = storage.RemoveAll(realPath)
 	if err != nil {
 		return err
+	}
+	if !isDir {
+		removeEncThumbSidecar(realPath)
 	}
 
 	if isDir {
@@ -782,6 +789,43 @@ func validateMoveDestination(src, dst string, isSrcDir bool) error {
 	return nil
 }
 
+// encThumbSuffix is the hidden sidecar suffix for client-side encrypted
+// thumbnails: "dir/photo.jpg" stores its FBQENC thumbnail at
+// "dir/.photo.jpg.fbqthumb". The leading dot keeps it out of listings.
+const encThumbSuffix = ".fbqthumb"
+
+func encThumbPath(realPath string) string {
+	return filepath.Join(filepath.Dir(realPath), "."+filepath.Base(realPath)+encThumbSuffix)
+}
+
+// moveEncThumbSidecar relocates the encrypted-thumbnail sidecar alongside
+// its owner file. Missing sidecars are not an error.
+func moveEncThumbSidecar(realsrc, realdst string) {
+	thumbSrc := encThumbPath(realsrc)
+	if _, err := storage.Stat(thumbSrc); err != nil {
+		return
+	}
+	if err := fileutils.MoveFile(thumbSrc, encThumbPath(realdst)); err != nil {
+		logger.Debugf("failed to move encrypted thumbnail sidecar %s: %v", thumbSrc, err)
+	}
+}
+
+func copyEncThumbSidecar(realsrc, realdst string) {
+	thumbSrc := encThumbPath(realsrc)
+	if _, err := storage.Stat(thumbSrc); err != nil {
+		return
+	}
+	if err := fileutils.CopyFile(thumbSrc, encThumbPath(realdst)); err != nil {
+		logger.Debugf("failed to copy encrypted thumbnail sidecar %s: %v", thumbSrc, err)
+	}
+}
+
+func removeEncThumbSidecar(realPath string) {
+	if err := storage.Remove(encThumbPath(realPath)); err != nil && !os.IsNotExist(err) {
+		logger.Debugf("failed to remove encrypted thumbnail sidecar for %s: %v", realPath, err)
+	}
+}
+
 func MoveResource(isSrcDir bool, sourceIndex, destIndex, realsrc, realdst string) error {
 	return moveResourceImpl(isSrcDir, sourceIndex, destIndex, realsrc, realdst, svc())
 }
@@ -815,6 +859,9 @@ func moveResourceImpl(isSrcDir bool, sourceIndex, destIndex, realsrc, realdst st
 	err := fileutils.MoveFile(realsrc, realdst)
 	if err != nil {
 		return err
+	}
+	if !isSrcDir {
+		moveEncThumbSidecar(realsrc, realdst)
 	}
 	if isSrcDir {
 		indexing.ClearRealPathCaches()
@@ -890,6 +937,9 @@ func CopyResource(isSrcDir bool, sourceIndex, destIndex, realsrc, realdst string
 	if err != nil {
 		logger.Errorf("[COPY] Physical copy failed: %v", err)
 		return err
+	}
+	if !isSrcDir {
+		copyEncThumbSidecar(realsrc, realdst)
 	}
 
 	// Refresh source (non-recursive, just metadata)

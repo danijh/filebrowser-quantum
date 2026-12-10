@@ -109,6 +109,7 @@ export default {
       previewAbortController: null,
       preloadAbortControllers: [],
       imageBlobUrl: null,
+      ownsImageBlobUrl: true, // false for caller-owned blob:/data: thumb URLs
       // UPDATED: Manage image state directly
       imageState: "loading", // Can be 'loading', 'loaded', or 'error'
       imageTargetSrc: "", // API URL being loaded
@@ -126,6 +127,12 @@ export default {
     },
     isFile() {
       return this.mimetype !== "directory";
+    },
+    // Decrypted-thumbnail URLs arrive as blob:/data: and are used as-is —
+    // no fetch, no &size= suffix (they'd corrupt the URL).
+    isDirectThumbUrl() {
+      const url = this.thumbnailUrl || "";
+      return url.startsWith("blob:") || url.startsWith("data:");
     },
     hasPreviewImage() {
       if (state.shareInfo?.disableThumbnails) {
@@ -212,6 +219,9 @@ export default {
       if (!this.thumbnailUrl) {
         return "";
       }
+      if (this.isDirectThumbUrl) {
+        return this.thumbnailUrl;
+      }
       return `${this.thumbnailUrl}&size=xlarge`;
     },
     showLarger() {
@@ -290,10 +300,11 @@ export default {
         this.previewAbortController.abort();
         this.previewAbortController = null;
       }
-      if (this.imageBlobUrl) {
+      if (this.imageBlobUrl && this.ownsImageBlobUrl) {
         URL.revokeObjectURL(this.imageBlobUrl);
-        this.imageBlobUrl = null;
       }
+      this.imageBlobUrl = null;
+      this.ownsImageBlobUrl = true;
     },
     // Load preview via fetch so requests can be aborted on navigation
     /**
@@ -312,6 +323,16 @@ export default {
       this.previewAbortController = controller;
       const loadUrl = url;
 
+      // Caller-owned object/data URL (e.g. decrypted FBQENC thumbnail): use
+      // directly without fetching and without taking ownership of the URL.
+      if (loadUrl.startsWith("blob:") || loadUrl.startsWith("data:")) {
+        this.imageBlobUrl = loadUrl;
+        this.ownsImageBlobUrl = false;
+        this.imageState = "loaded";
+        this.previewAbortController = null;
+        return;
+      }
+
       fetchPreviewImage(loadUrl, controller.signal)
         .then((blobUrl) => {
           if (this.previewAbortController !== controller) {
@@ -323,6 +344,7 @@ export default {
             return;
           }
           this.imageBlobUrl = blobUrl;
+          this.ownsImageBlobUrl = true;
           this.imageState = "loaded";
           this.previewAbortController = null;
           if (this.path) {
@@ -447,8 +469,9 @@ export default {
     updateImageTargetSrc() {
       let newSrc = this.thumbnailUrl || this.placeholderUrl;
       // If we need large thumbnails and have a thumbnail URL, append &size=large
-      // Otherwise use the URL as-is (defaults to small)
-      if (this.thumbnailUrl && this.showLargeIcon) {
+      // Otherwise use the URL as-is (defaults to small). Direct blob:/data:
+      // URLs (decrypted thumbnails) must not be suffixed.
+      if (this.thumbnailUrl && this.showLargeIcon && !this.isDirectThumbUrl) {
         newSrc = `${this.thumbnailUrl}&size=large`;
       }
 

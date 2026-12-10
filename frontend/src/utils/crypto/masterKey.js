@@ -797,3 +797,23 @@ export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
   }
   throw new FbqencError("Passphrase master key salah", "auth");
 }
+
+/**
+ * Non-prompting variant of ensureMasterKey for background work (e.g. encrypted
+ * thumbnails): returns an unlocked CryptoKey only when one is already
+ * available on this device — memory cache or the envelope-bound IndexedDB
+ * record. Returns null otherwise; never shows the passphrase prompt.
+ */
+export async function tryMasterKey(scope) {
+  const cached = getUnlockedKey(scope);
+  if (cached) return cached;
+
+  const envelope = await loadMasterEnvelope(scope);
+  const envId = envelopeId(envelope);
+  const persisted = await loadMasterKeyCrypto(scope);
+  if (persisted && (!envId || !persisted.env || persisted.env === envId)) {
+    cacheUnlockedKey(scope, persisted.kek);
+    return persisted.kek;
+  }
+  return null;
+}
