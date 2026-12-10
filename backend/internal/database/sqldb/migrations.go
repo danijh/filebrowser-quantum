@@ -6,7 +6,7 @@ import (
 )
 
 // currentSchemaVersion is the SQLite schema marker for this codebase.
-const currentSchemaVersion = 5
+const currentSchemaVersion = 6
 
 // Schema creates all tables for the SQLite database
 func createSchema(db *sql.DB) error {
@@ -25,7 +25,8 @@ func createSchema(db *sql.DB) error {
 		perm_admin INTEGER NOT NULL DEFAULT 0,
 		perm_realtime INTEGER NOT NULL DEFAULT 0,
 		user_data TEXT NOT NULL,
-		encryption_recovery TEXT
+		encryption_recovery TEXT,
+		encryption_envelope TEXT
 	);
 	CREATE INDEX IF NOT EXISTS idx_users_admin ON users(perm_admin);
 	CREATE INDEX IF NOT EXISTS idx_users_api ON users(perm_api);
@@ -225,6 +226,10 @@ func runMigrations(db *sql.DB, fromVersion int) error {
 			if err := addEncryptionRecoveryColumn(db); err != nil {
 				return err
 			}
+		case 6:
+			if err := addEncryptionEnvelopeColumn(db); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("unknown schema version: %d", v)
 		}
@@ -327,6 +332,23 @@ func addEncryptionRecoveryColumn(db *sql.DB) error {
 	}
 	if _, err := db.Exec(`ALTER TABLE users ADD COLUMN encryption_recovery TEXT`); err != nil {
 		return fmt.Errorf("failed to add users.encryption_recovery: %w", err)
+	}
+	return nil
+}
+
+// addEncryptionEnvelopeColumn adds the encryption_envelope column holding the
+// client-side FBQENC master-key envelope (KDF params + wrapped master secret;
+// ciphertext only — the passphrase never leaves the client).
+func addEncryptionEnvelopeColumn(db *sql.DB) error {
+	hasColumn, err := tableHasColumn(db, "users", "encryption_envelope")
+	if err != nil {
+		return err
+	}
+	if hasColumn {
+		return nil
+	}
+	if _, err := db.Exec(`ALTER TABLE users ADD COLUMN encryption_envelope TEXT`); err != nil {
+		return fmt.Errorf("failed to add users.encryption_envelope: %w", err)
 	}
 	return nil
 }

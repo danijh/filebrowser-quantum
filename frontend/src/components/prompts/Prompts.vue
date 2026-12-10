@@ -414,6 +414,8 @@ export default {
           return this.$t("general.upload");
         case "masterkeypassphrase":
           return this.$t("encryption.masterKeyTitle");
+        case "recoveryphrasesetup":
+          return this.$t("encryption.recoverySetupTitle");
         case "createapi":
           return this.$t("api.createTitle");
         case "actionapi":

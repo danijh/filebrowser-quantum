@@ -18,6 +18,8 @@ import { generateMnemonic, parseMnemonic } from "./mnemonic.js";
 import {
   getRecoveryBlob,
   putRecoveryBlob,
+  getMasterEnvelope,
+  putMasterEnvelope,
 } from "@/api/encryption.js";
 
 const encoder = new TextEncoder();
@@ -292,9 +294,72 @@ function idbPut(key, value) {
 }
 
 // Envelope is stored per scope key (e.g. username or "share:<hash>").
+// Envelope identity — must stay in sync with envelopeID() in
+// backend/internal/web/encryption.go: v2 envelopes are identified by the
+// wrapped-key nonce, v1 legacy envelopes by the KDF salt.
+function envelopeId(envelope) {
+  if (!envelope) return "";
+  if (envelope.wrappedKey?.nonce) return `v2:${envelope.wrappedKey.nonce}`;
+  if (envelope.salt) return `v1:${envelope.salt}`;
+  return "";
+}
+
+// Server-side envelope sync state per scope: "done" | "conflict" | absent.
+// The server copy is the canonical envelope so a new device/browser can
+// unlock with just the passphrase. Local IndexedDB stays the fast cache.
+const envelopeSyncState = new Map();
+
+function isUserScope(scope) {
+  return typeof scope === "string" && scope.startsWith("user:");
+}
+
+// Pushes a locally-held envelope to the server when the server has none (or
+// the same one). A different server envelope means another device holds a
+// different master secret — local wins (it is the key that encrypted this
+// device's files), the conflict is logged once per session.
+async function syncEnvelopeToServer(scope, envelope) {
+  if (!isUserScope(scope)) return;
+  const state = envelopeSyncState.get(scope);
+  if (state === "done" || state === "conflict") return;
+  try {
+    const remote = await getMasterEnvelope();
+    if (remote && envelopeId(remote) !== envelopeId(envelope)) {
+      envelopeSyncState.set(scope, "conflict");
+      console.warn(
+        "[fbqenc] master key envelope conflict: this device holds a different " +
+          "master secret than the server copy; keeping the local one",
+      );
+      return;
+    }
+    if (remote) {
+      envelopeSyncState.set(scope, "done");
+      return;
+    }
+    await putMasterEnvelope(envelope);
+    envelopeSyncState.set(scope, "done");
+  } catch (err) {
+    // Offline or server without envelope support — retry next call.
+    console.debug("[fbqenc] envelope sync failed:", err?.message || err);
+  }
+}
+
 export async function loadMasterEnvelope(scope) {
   try {
-    return await idbGet(scope);
+    const local = await idbGet(scope);
+    if (local) {
+      void syncEnvelopeToServer(scope, local);
+      return local;
+    }
+    // No local envelope — adopt the server copy so a new device/browser can
+    // unlock with the passphrase alone.
+    if (isUserScope(scope)) {
+      const remote = await getMasterEnvelope();
+      if (remote) {
+        await idbPut(scope, remote);
+        return remote;
+      }
+    }
+    return null;
   } catch {
     return null; // IndexedDB unavailable (private mode etc.)
   }
@@ -303,10 +368,24 @@ export async function loadMasterEnvelope(scope) {
 export async function saveMasterEnvelope(scope, envelope) {
   try {
     await idbPut(scope, envelope);
-    return true;
   } catch {
     return false;
   }
+  // Best-effort server copy so other devices can unlock with the passphrase.
+  // A 409 means the server already holds a different master secret — the
+  // local envelope still wins on this device; syncEnvelopeToServer will log
+  // the conflict on the next load.
+  if (isUserScope(scope)) {
+    try {
+      await putMasterEnvelope(envelope);
+      envelopeSyncState.set(scope, "done");
+    } catch (err) {
+      if (err?.status === 409) {
+        envelopeSyncState.set(scope, "conflict");
+      }
+    }
+  }
+  return true;
 }
 
 export async function deleteMasterEnvelope(scope) {
@@ -318,10 +397,15 @@ export async function deleteMasterEnvelope(scope) {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    return true;
   } catch {
     return false;
   }
+  // NOTE: deliberately does not touch the server copy — deleting the local
+  // envelope ("forget this device") must not strand other devices. The
+  // server envelope is only replaced via saveMasterEnvelope or removed
+  // explicitly through deleteMasterEnvelopeRemote.
+  envelopeSyncState.delete(scope);
+  return true;
 }
 
 // ---------- unlocked CryptoKey persistence ----------
@@ -334,16 +418,6 @@ export async function deleteMasterEnvelope(scope) {
 // needs the passphrase or the recovery code.
 
 const kekIdbKey = (scope) => `kek:${scope}`;
-
-// Identifies which envelope a persisted CryptoKey belongs to. The nonce/salt
-// are random per key creation, so a mismatch means the stored key unwraps a
-// different master secret and must not be trusted.
-function envelopeId(envelope) {
-  if (!envelope) return "";
-  if (envelope.wrappedKey?.nonce) return `v2:${envelope.wrappedKey.nonce}`;
-  if (envelope.salt) return `v1:${envelope.salt}`;
-  return "";
-}
 
 export async function saveMasterKeyCrypto(scope, kek, envelope = null) {
   try {
@@ -728,7 +802,13 @@ export function setPassphrasePrompter(fn) {
  */
 export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
   const cached = getUnlockedKey(scope);
-  if (cached) return cached;
+  if (cached) {
+    // Fire-and-forget: make sure the server envelope copy exists/is current
+    // even when the unlocked key is already in memory (loadMasterEnvelope
+    // triggers syncEnvelopeToServer for locally-held envelopes).
+    void loadMasterEnvelope(scope);
+    return cached;
+  }
 
   let envelope = await loadMasterEnvelope(scope);
   const envId = envelopeId(envelope);

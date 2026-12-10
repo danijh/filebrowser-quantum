@@ -1,6 +1,7 @@
 <template>
   <div class="card-content">
     <p v-if="hintKey" class="mk-hint">{{ $t(hintKey) }}</p>
+    <p v-if="isNew && !useRecovery" class="mk-warning">{{ $t("encryption.masterKeyNewWarning") }}</p>
     <div v-if="localError" class="form-invalid">{{ localError }}</div>
     <div v-if="useRecovery" class="form-flex-group">
       <textarea
@@ -130,6 +131,11 @@ export default {
 .mk-hint {
   margin-bottom: 1em;
   color: var(--textSecondary, inherit);
+}
+.mk-warning {
+  margin-bottom: 1em;
+  color: var(--warningColor, #b8860b);
+  font-size: 0.9em;
 }
 .mk-recovery-link {
   margin-top: 0.75em;

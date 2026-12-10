@@ -95,9 +95,21 @@ AAD_i = magic[6] || version[1] || chunk_index u32 LE || plaintext_size u64 LE
 - `plaintext_size` mengikat field header ke autentikasi chunk.
 - Efek: chunk tidak bisa dipindah urutan, dihapus dari tengah, atau diubah tanpa terdeteksi; chunk terakhir juga terikat ukurannya via GCM tag.
 
-## 4. Master key envelope (disimpan di klien, BUKAN di file)
+## 4. Master key envelope (IndexedDB lokal + opsional server)
 
-Disimpan per-user di IndexedDB (web) / secure storage (mobile/desktop nanti):
+Sumber kebenaran ada dua lapis:
+
+1. **IndexedDB per browser/device** — cache cepat; tanpa ini setiap unlock butuh fetch server.
+2. **Server per user** (`users.encryption_envelope`, endpoint `/api/encryption/envelope`) — memungkinkan device/browser baru unlock hanya dengan passphrase. Envelope tetap ciphertext (salt + KDF params + verifier + wrapped master secret); passphrase tidak pernah keluar klien → zero-knowledge terjaga.
+
+Aturan sinkronisasi:
+
+- Device dengan envelope lokal me-*push* ke server hanya jika server kosong atau berisi envelope yang sama (`envId` = nonce `wrappedKey` untuk v2, `salt` untuk v1).
+- Jika server berisi envelope **berbeda** (master secret lain), `PUT` ditolak `409` — device lokal tetap memakai key-nya sendiri (first-writer-wins). Konflik dilaporkan ke konsol.
+- Device tanpa envelope lokal **mengadopsi** envelope server (menulis ke IndexedDB) lalu unlock normal dengan passphrase.
+- `DELETE /api/encryption/envelope` tersedia tapi tidak dipicu otomatis — menghapus envelope lokal ("lupakan device ini") tidak boleh memutus device lain.
+
+Fallback tanpa server copy: file ekspor/impor (§4.1) atau recovery blob (§4.3).
 
 ```
 [ kdf_id u8 ][ salt 16 byte ][ kdf_params (variable) ][ verifier 28 byte ]

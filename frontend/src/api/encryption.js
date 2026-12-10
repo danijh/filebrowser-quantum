@@ -25,3 +25,31 @@ export async function deleteRecoveryBlob() {
   });
   return res.json();
 }
+
+// FBQENC master-key envelope endpoints. The envelope is opaque client-side
+// ciphertext (KDF params + wrapped master secret) — storing it server-side
+// lets a new device unlock with just the passphrase. PUT is first-writer-wins:
+// a different envelope yields HTTP 409 so a stale key cannot overwrite the
+// canonical one.
+
+export async function getMasterEnvelope() {
+  const res = await fetchURL(getApiPath("encryption/envelope"));
+  const data = await res.json();
+  return data?.envelope ?? null;
+}
+
+export async function putMasterEnvelope(envelope) {
+  const res = await fetchURL(getApiPath("encryption/envelope"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ envelope }),
+  });
+  return res.json();
+}
+
+export async function deleteMasterEnvelopeRemote() {
+  const res = await fetchURL(getApiPath("encryption/envelope"), {
+    method: "DELETE",
+  });
+  return res.json();
+}

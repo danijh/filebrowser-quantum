@@ -35,6 +35,9 @@ func configureHTTPRouter(router, api, publicRoutes, publicApi *http.ServeMux) {
 	api.HandleFunc("GET /encryption/recovery", withUser(encryptionRecoveryGetHandler))
 	api.HandleFunc("PUT /encryption/recovery", withUser(encryptionRecoveryPutHandler))
 	api.HandleFunc("DELETE /encryption/recovery", withUser(encryptionRecoveryDeleteHandler))
+	api.HandleFunc("GET /encryption/envelope", withUser(encryptionEnvelopeGetHandler))
+	api.HandleFunc("PUT /encryption/envelope", withUser(encryptionEnvelopePutHandler))
+	api.HandleFunc("DELETE /encryption/envelope", withUser(encryptionEnvelopeDeleteHandler))
 	publicApi.HandleFunc("GET /users", withUser(userGetHandler))
 
 	// ========================================

@@ -420,6 +420,8 @@ export default {
         : `source:${state.req.source || ""}:${directoryPath}`;
     },
     async loadPreviewForReq() {
+      this._previewT0 = performance.now();
+      console.debug("[enc-preview] loadPreviewForReq start");
       if (!getters.isLoggedIn() && !getters.isShare()) {
         return;
       }
@@ -534,6 +536,7 @@ export default {
         created: state.req.created,
         hasPreview: state.req.hasPreview,
       });
+      console.debug(`[enc-preview] pre-decrypt chain done: +${Math.round(performance.now() - this._previewT0)}ms`);
       this.decryptForPreview();
     },
     /** Decrypt an FBQENC container into an object URL for the media viewers. */
@@ -554,12 +557,14 @@ export default {
               signal: this.decryptAbort.signal,
             })
           : await fetchDecryptedBlob(req, { signal: this.decryptAbort.signal });
+        console.debug(`[enc-preview] fetchDecryptedBlob done: +${Math.round(performance.now() - this._previewT0)}ms`);
         if (state.req.path !== path) {
           return;
         }
         const typed = new Blob([plain], { type: this.encMimeType });
         this.decryptedUrl = URL.createObjectURL(typed);
         this.encDecryptState = "ready";
+        console.debug(`[enc-preview] ready: +${Math.round(performance.now() - this._previewT0)}ms`);
         if (this.previewType === "text") {
           const text = await typed.text();
           const MAX = 1000000;

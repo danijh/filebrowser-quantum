@@ -790,14 +790,19 @@ export async function fetchDecryptedBlob(file, { signal, onProgress } = {}) {
   const apiPath = getApiPath("resources/download", params, false, false)
   const url = window.origin + apiPath
 
-  const kek = await ensureMasterKey(scope)
-  // No custom headers: S3 downloads 302 to a cross-origin presigned URL and
-  // any non-safelisted header would fail the CORS preflight. Auth rides on
-  // the same-origin session cookie; sessionId stays a query param.
-  const response = await fetch(url, {
-    credentials: "same-origin",
-    signal,
-  })
+  const t0 = performance.now()
+  const dbg = (stage) =>
+    console.debug(`[enc-dl] ${stage}: +${Math.round(performance.now() - t0)}ms`)
+  dbg("start")
+  // Fetch and key unlock are independent — run them in parallel. No custom
+  // headers: S3 downloads 302 to a cross-origin presigned URL and any
+  // non-safelisted header would fail the CORS preflight. Auth rides on the
+  // same-origin session cookie; sessionId stays a query param.
+  const [kek, response] = await Promise.all([
+    ensureMasterKey(scope),
+    fetch(url, { credentials: "same-origin", signal }),
+  ])
+  dbg(`key+response (status ${response.status})`)
   if (!response.ok || !response.body) {
     const body = (await readDownloadErrorBody(response)).trim()
     throw new Error(
@@ -806,7 +811,12 @@ export async function fetchDecryptedBlob(file, { signal, onProgress } = {}) {
         'Download failed'
     )
   }
-  return await decryptBlob(response.body, kek, onProgress)
+  const blob = await decryptBlob(response.body, kek, (loaded, total) => {
+    dbg(`decrypt progress ${loaded}/${total ?? "?"}`)
+    onProgress?.(loaded, total)
+  })
+  dbg("decrypt done")
+  return blob
 }
 
 /**

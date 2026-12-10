@@ -74,3 +74,125 @@ func encryptionRecoveryDeleteHandler(w http.ResponseWriter, r *http.Request, d *
 	}
 	return RenderJSON(w, r, map[string]string{"status": "ok"})
 }
+
+// maxEnvelopeBytes bounds the client-supplied master-key envelope. The real
+// payload is a few hundred bytes; this only guards against abuse.
+const maxEnvelopeBytes = 16 * 1024
+
+// envelopeID mirrors the client-side envelope identity: the wrapped-key nonce
+// for v2 envelopes, the KDF salt for v1. Two envelopes with different ids wrap
+// different master secrets and cannot be interchanged.
+func envelopeID(env json.RawMessage) string {
+	var parsed struct {
+		V          int    `json:"v"`
+		Salt       string `json:"salt"`
+		WrappedKey *struct {
+			Nonce string `json:"nonce"`
+		} `json:"wrappedKey"`
+	}
+	if err := json.Unmarshal(env, &parsed); err != nil {
+		return ""
+	}
+	if parsed.WrappedKey != nil && parsed.WrappedKey.Nonce != "" {
+		return "v2:" + parsed.WrappedKey.Nonce
+	}
+	if parsed.Salt != "" {
+		return "v1:" + parsed.Salt
+	}
+	return ""
+}
+
+// parseEnvelopeBody validates {"envelope": {...}} and returns the compact
+// envelope JSON plus its identity.
+func parseEnvelopeBody(body []byte) (json.RawMessage, string, error) {
+	var req struct {
+		Envelope json.RawMessage `json:"envelope"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil, "", fmt.Errorf("invalid envelope JSON: %w", err)
+	}
+	if len(req.Envelope) == 0 || string(req.Envelope) == "null" {
+		return nil, "", fmt.Errorf("envelope must be a JSON object")
+	}
+	trimmed := bytes.TrimSpace(req.Envelope)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, "", fmt.Errorf("envelope must be a JSON object")
+	}
+	compact := &bytes.Buffer{}
+	if err := json.Compact(compact, trimmed); err != nil {
+		return nil, "", fmt.Errorf("invalid envelope JSON: %w", err)
+	}
+	if compact.Len() > maxEnvelopeBytes {
+		return nil, "", fmt.Errorf("envelope too large")
+	}
+	return json.RawMessage(compact.Bytes()), envelopeID(json.RawMessage(compact.Bytes())), nil
+}
+
+// encryptionEnvelopeGetHandler returns the caller's FBQENC master-key
+// envelope so other devices can unlock with the passphrase. The envelope is
+// opaque client-side ciphertext; the passphrase never leaves the client.
+// GET /api/encryption/envelope
+func encryptionEnvelopeGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, error) {
+	blob, err := state.GetUserEncryptionEnvelope(d.User.ID)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	var envelope json.RawMessage
+	envID := ""
+	if blob != "" {
+		envelope = json.RawMessage(blob)
+		envID = envelopeID(envelope)
+	}
+	return RenderJSON(w, r, map[string]any{
+		"envelope": envelope,
+		"envId":    envID,
+	})
+}
+
+// encryptionEnvelopePutHandler stores the caller's FBQENC master-key
+// envelope. First writer wins: if a different envelope (different master
+// secret) is already stored, the request is rejected with 409 so a device
+// holding a stale or accidentally-created key cannot silently overwrite the
+// canonical one. Body: {"envelope": {...}}.
+// PUT /api/encryption/envelope
+func encryptionEnvelopePutHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, error) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxEnvelopeBytes+1024))
+	if err != nil {
+		return http.StatusBadRequest, fmt.Errorf("read envelope: %w", err)
+	}
+	defer r.Body.Close()
+
+	envelope, envID, err := parseEnvelopeBody(body)
+	if err != nil {
+		return http.StatusBadRequest, err
+	}
+
+	existing, err := state.GetUserEncryptionEnvelope(d.User.ID)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	if existing != "" {
+		existingID := envelopeID(json.RawMessage(existing))
+		if existingID != envID {
+			return RenderJSON(w, r, map[string]any{
+				"error":   "a different master key envelope is already stored",
+				"envId":   existingID,
+				"message": "envelope conflict",
+			}, http.StatusConflict)
+		}
+	}
+
+	if err := state.SetUserEncryptionEnvelope(d.User.ID, string(envelope)); err != nil {
+		return http.StatusInternalServerError, err
+	}
+	return RenderJSON(w, r, map[string]string{"status": "ok", "envId": envID})
+}
+
+// encryptionEnvelopeDeleteHandler removes the caller's master-key envelope.
+// DELETE /api/encryption/envelope
+func encryptionEnvelopeDeleteHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, error) {
+	if err := state.ClearUserEncryptionEnvelope(d.User.ID); err != nil {
+		return http.StatusInternalServerError, err
+	}
+	return RenderJSON(w, r, map[string]string{"status": "ok"})
+}
