@@ -133,6 +133,30 @@ describe("KDF selection", () => {
   });
 });
 
+describe("masterCheck", () => {
+  it("new envelopes carry a masterCheck that verifies on unlock", { timeout: 30000 }, async () => {
+    const { envelope } = await createMasterKey("check test passphrase");
+    expect(typeof envelope.masterCheck).toBe("string");
+    const kek = await unlockMasterKey("check test passphrase", envelope);
+    expect(kek).toBeTruthy();
+  });
+
+  it("rejects unlock when masterCheck does not match the wrapped secret", { timeout: 30000 }, async () => {
+    const { envelope } = await createMasterKey("check mismatch passphrase");
+    const tampered = { ...envelope, masterCheck: bytesToBase64(new Uint8Array(32)) };
+    await expect(
+      unlockMasterKey("check mismatch passphrase", tampered),
+    ).rejects.toThrow(FbqencError);
+  });
+
+  it("envelope without masterCheck still unlocks (legacy)", { timeout: 30000 }, async () => {
+    const { envelope } = await createMasterKey("legacy check passphrase");
+    const { masterCheck, ...legacy } = envelope;
+    const kek = await unlockMasterKey("legacy check passphrase", legacy);
+    expect(kek).toBeTruthy();
+  });
+});
+
 describe("share-link encryption bundle", () => {
   const SHARE_PASS = "share-secret-passphrase";
 

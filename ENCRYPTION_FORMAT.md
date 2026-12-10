@@ -120,6 +120,7 @@ Fallback tanpa server copy: file ekspor/impor (§4.1) atau recovery blob (§4.3)
 - PBKDF2 params: `iterations` u32 LE. Default: `600000`, hash SHA-256.
 - Keluaran KDF selalu 32 byte → `master_kek`.
 - `verifier` = `nonce(12) || AES-256-GCM(master_kek, nonce, "FBQENC-KEYCHECK-v1")` → 12 + 16 = 28 byte. Memvalidasi passphrase saat unlock; salah passphrase → GCM tag gagal.
+- `masterCheck` (opsional, envelope v2+) = `base64(SHA-256(master_secret))` — fingerprint master secret untuk mendeteksi envelope/blob yang membungkus secret berbeda. Diverifikasi setelah setiap unwrap (passphrase, recovery, passkey); tidak cocok → `FbqencError('auth')`, bukan key salah yang diam-diam dipakai. Field additive — `envId` tidak berubah, envelope lama ter-upgrade otomatis saat unlock passphrase berikutnya.
 
 ### 4.1 File ekspor/impor envelope (lintas device)
 

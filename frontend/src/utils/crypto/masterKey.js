@@ -191,6 +191,38 @@ async function importMasterKey(rawBytes) {
   );
 }
 
+// ---------- master-secret check ----------
+//
+// The passphrase verifier only proves the passphrase is correct — it cannot
+// prove the unwrapped master secret is the one that encrypted the user's
+// files. `masterCheck` is a SHA-256 fingerprint of the raw master secret,
+// stored alongside the envelope (and passkey/recovery blobs). It is verified
+// after every unwrap so a stale or wrong envelope fails loudly instead of
+// silently producing an unusable key. Not a MAC — integrity hint only.
+
+async function masterSecretCheck(masterBytes) {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", masterBytes);
+  return b64encode(new Uint8Array(digest));
+}
+
+async function verifyMasterCheck(masterBytes, check) {
+  if (typeof check !== "string" || !check) return true; // legacy: no check
+  return (await masterSecretCheck(masterBytes)) === check;
+}
+
+// Adds a masterCheck to an envelope that lacks one, using the already
+// unlocked key. Fire-and-forget — never blocks or fails the unlock.
+async function maybeUpgradeEnvelopeCheck(scope, envelope, kek) {
+  try {
+    if (!envelope?.wrappedKey || envelope.masterCheck) return;
+    const masterBytes = await exportMasterBytes(kek);
+    const upgraded = { ...envelope, masterCheck: await masterSecretCheck(masterBytes) };
+    await saveMasterEnvelope(scope, upgraded);
+  } catch {
+    // Best-effort upgrade only.
+  }
+}
+
 // Creates a new master-key envelope for `passphrase` and returns
 // { envelope, kek }. The envelope is safe to persist; kek stays in memory.
 // v2 envelopes wrap a random master secret; v1 envelopes (KEK = KDF output
@@ -220,6 +252,7 @@ export async function createMasterKey(passphrase) {
     salt: b64encode(salt),
     verifier: b64encode(verifier),
     wrappedKey,
+    masterCheck: await masterSecretCheck(masterBytes),
   };
   const kek = await importMasterKey(masterBytes);
   return { envelope, kek };
@@ -241,6 +274,15 @@ export async function unlockMasterKey(passphrase, envelope) {
     const verifier = b64decode(envelope.verifier);
     await checkVerifier(kekPass, verifier);
     const masterBytes = await unwrapMasterSecret(kekPass, envelope.wrappedKey);
+    // The passphrase verified, but the unwrapped secret may still belong to
+    // a different master key (e.g. a stale envelope adopted from the server).
+    // masterCheck catches that before a wrong key poisons the session.
+    if (!(await verifyMasterCheck(masterBytes, envelope.masterCheck))) {
+      throw new FbqencError(
+        "Envelope ini tidak cocok dengan master key Anda",
+        "auth",
+      );
+    }
     return importMasterKey(masterBytes);
   }
   // v1 legacy: KEK derived from passphrase wraps file keys directly.
@@ -511,6 +553,7 @@ export function serializeMasterKeyFile(scope, envelope) {
       salt: envelope.salt,
       verifier: envelope.verifier,
       wrappedKey: envelope.wrappedKey,
+      masterCheck: envelope.masterCheck,
     },
     null,
     2,
@@ -544,6 +587,7 @@ export function parseMasterKeyFile(text) {
     salt: data.salt,
     verifier: data.verifier,
     wrappedKey: data.wrappedKey,
+    masterCheck: data.masterCheck,
   };
   // Validate base64 fields decode to sane sizes.
   try {
@@ -692,6 +736,7 @@ export async function createRecoveryBlob(masterBytes, mnemonic) {
     salt: b64encode(salt),
     verifier: b64encode(verifier),
     wrappedKey: { nonce: b64encode(nonce), ct: b64encode(new Uint8Array(ct)) },
+    masterCheck: await masterSecretCheck(masterBytes),
   };
 }
 
@@ -729,6 +774,9 @@ export async function unwrapRecoveryBlob(mnemonic, blob) {
     );
   } catch {
     throw new FbqencError("Recovery code salah", "auth");
+  }
+  if (!(await verifyMasterCheck(new Uint8Array(masterBytes), blob.masterCheck))) {
+    throw new FbqencError("Recovery blob tidak cocok dengan master key", "auth");
   }
   return importMasterKey(new Uint8Array(masterBytes));
 }
@@ -806,6 +854,15 @@ export async function hasPasskeyUnlock() {
 async function unlockMasterKeyWithPasskey(scope, envelope) {
   const { unwrapMasterSecretWithPasskey } = await import("./passkey.js");
   const masterBytes = await unwrapMasterSecretWithPasskey();
+  // When the envelope carries a masterCheck (stamped by a passphrase
+  // unlock), the passkey secret must match it — otherwise the passkey wraps
+  // a stale master secret and would silently shadow the canonical key.
+  if (!(await verifyMasterCheck(masterBytes, envelope?.masterCheck))) {
+    throw new FbqencError(
+      "Passkey tidak cocok dengan master key saat ini",
+      "auth",
+    );
+  }
   const kek = await importMasterKey(masterBytes);
   cacheUnlockedKey(scope, kek);
   await saveMasterKeyCrypto(scope, kek, envelope);
@@ -885,6 +942,9 @@ export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
     }
     try {
       // Passkey path: WebAuthn PRF unwraps the master secret — no KDF wait.
+      // NOTE: no envelope check-upgrade here — the passkey secret is not
+      // provably the envelope's secret, so stamping masterCheck could
+      // corrupt the envelope. Only the passphrase path upgrades.
       if (result.usePasskey) {
         const kek = await unlockMasterKeyWithPasskey(scope, envelope);
         return kek;
@@ -912,6 +972,7 @@ export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
       const kek = await unlockMasterKey(result.passphrase, envelope);
       cacheUnlockedKey(scope, kek);
       await saveMasterKeyCrypto(scope, kek, envelope);
+      void maybeUpgradeEnvelopeCheck(scope, envelope, kek);
       return kek;
     } catch (err) {
       if (err instanceof FbqencError && err.code === "auth" && attempt < 2) {

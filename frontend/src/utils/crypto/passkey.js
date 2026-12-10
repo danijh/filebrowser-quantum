@@ -71,6 +71,18 @@ function randomBytes(n) {
   return globalThis.crypto.getRandomValues(new Uint8Array(n));
 }
 
+// SHA-256 fingerprint of the raw master secret — lets unlock detect a
+// stale/wrong passkey entry before caching a bad key. Not a MAC.
+async function masterSecretCheck(masterBytes) {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", masterBytes);
+  return b64encodeBytes(new Uint8Array(digest));
+}
+
+async function verifyEntryCheck(masterBytes, check) {
+  if (typeof check !== "string" || !check) return true; // legacy entry
+  return (await masterSecretCheck(masterBytes)) === check;
+}
+
 function rpId() {
   return window.location.hostname;
 }
@@ -182,6 +194,7 @@ export async function registerPasskeyUnlock(kek, username) {
     salt: b64encodeBytes(salt),
     nonce: wrapped.nonce,
     ct: wrapped.ct,
+    check: await masterSecretCheck(masterBytes),
     createdAt: Date.now(),
   };
   await putPasskeyEntries(entries);
@@ -246,9 +259,17 @@ export async function unwrapMasterSecretWithPasskey() {
       continue;
     }
     try {
-      return await aesGcmDecrypt(
+      const masterBytes = await aesGcmDecrypt(
         new Uint8Array(prfOut), entry.nonce, entry.ct, PASSKEY_AAD,
       );
+      if (!(await verifyEntryCheck(masterBytes, entry.check))) {
+        lastErr = new FbqencError(
+          "Passkey entry tidak cocok dengan master key",
+          "auth",
+        );
+        continue;
+      }
+      return masterBytes;
     } catch (err) {
       lastErr = err;
       continue;
