@@ -119,6 +119,30 @@
           </button>
         </div>
       </div>
+      <div v-if="passkeyCapable" class="item encryption-key-actions">
+        <p class="encryption-key-hint">{{ $t("encryption.passkeySupported") }}</p>
+        <p class="encryption-key-hint">
+          {{ $t("encryption.passkeysStatus", { count: passkeyCount }) }}
+        </p>
+        <div class="preview-buttons">
+          <button
+            type="button"
+            class="button button--flat"
+            :disabled="!hasMasterKey"
+            @click="registerPasskey"
+          >
+            {{ $t("encryption.passkeyRegister") }}
+          </button>
+          <button
+            v-if="passkeyCount > 0"
+            type="button"
+            class="button button--flat"
+            @click="removePasskeys"
+          >
+            {{ $t("encryption.passkeyRemove") }}
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -136,6 +160,8 @@ import {
   masterKeyFileName,
   offerRecoverySetup,
   parseMasterKeyFile,
+  registerPasskeyForScope,
+  removePasskeyForScope,
   saveMasterEnvelope,
   serializeMasterKeyFile,
 } from "@/utils/crypto/masterKey";
@@ -143,6 +169,10 @@ import {
   deleteRecoveryBlob,
   getRecoveryBlob,
 } from "@/api/encryption.js";
+import {
+  passkeySupported,
+  platformAuthenticatorAvailable,
+} from "@/utils/crypto/passkey.js";
 
 export default {
   name: "fileLoading",
@@ -156,6 +186,8 @@ export default {
       localuser: { fileLoading: { clearAll: false } },
       hasMasterKey: false,
       hasRecoveryCode: false,
+      passkeyCapable: false,
+      passkeyCount: 0,
     };
   },
   computed: {
@@ -176,6 +208,7 @@ export default {
     this.localuser = JSON.parse(JSON.stringify(state.user));
     this.refreshMasterKeyState();
     this.refreshRecoveryState();
+    this.refreshPasskeyState();
     void mutations.syncEnforcedUserDefaults();
     if (!this.localuser.fileLoading) {
       this.localuser.fileLoading = {};
@@ -282,6 +315,47 @@ export default {
         );
       }
       await this.refreshRecoveryState();
+    },
+    async refreshPasskeyState() {
+      try {
+        this.passkeyCapable =
+          passkeySupported() && (await platformAuthenticatorAvailable());
+        this.passkeyCount = 0;
+        if (this.passkeyCapable) {
+          const { listPasskeyEntries } = await import("@/utils/crypto/passkey.js");
+          this.passkeyCount = Object.keys(await listPasskeyEntries()).length;
+        }
+      } catch {
+        this.passkeyCapable = false;
+        this.passkeyCount = 0;
+      }
+    },
+    async registerPasskey() {
+      const scope = this.masterKeyScope();
+      try {
+        // Unlocks (or creates) the master key — may prompt for passphrase.
+        const kek = await ensureMasterKey(scope);
+        await registerPasskeyForScope(kek, state.user?.username || "user");
+        notify.showSuccessToast(this.$t("encryption.passkeyRegistered"));
+      } catch (e) {
+        notify.showErrorToast(
+          e instanceof Error && e.message
+            ? e.message
+            : this.$t("encryption.passkeyFailed"),
+        );
+      }
+      await this.refreshPasskeyState();
+    },
+    async removePasskeys() {
+      try {
+        await removePasskeyForScope();
+        notify.showSuccessToast(this.$t("encryption.passkeyRemoved"));
+      } catch (e) {
+        notify.showErrorToast(
+          e instanceof Error && e.message ? e.message : String(e),
+        );
+      }
+      await this.refreshPasskeyState();
     },
   },
 };

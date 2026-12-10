@@ -6,7 +6,7 @@ import (
 )
 
 // currentSchemaVersion is the SQLite schema marker for this codebase.
-const currentSchemaVersion = 6
+const currentSchemaVersion = 7
 
 // Schema creates all tables for the SQLite database
 func createSchema(db *sql.DB) error {
@@ -26,7 +26,8 @@ func createSchema(db *sql.DB) error {
 		perm_realtime INTEGER NOT NULL DEFAULT 0,
 		user_data TEXT NOT NULL,
 		encryption_recovery TEXT,
-		encryption_envelope TEXT
+		encryption_envelope TEXT,
+		encryption_passkeys TEXT
 	);
 	CREATE INDEX IF NOT EXISTS idx_users_admin ON users(perm_admin);
 	CREATE INDEX IF NOT EXISTS idx_users_api ON users(perm_api);
@@ -230,6 +231,10 @@ func runMigrations(db *sql.DB, fromVersion int) error {
 			if err := addEncryptionEnvelopeColumn(db); err != nil {
 				return err
 			}
+		case 7:
+			if err := addEncryptionPasskeysColumn(db); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("unknown schema version: %d", v)
 		}
@@ -349,6 +354,23 @@ func addEncryptionEnvelopeColumn(db *sql.DB) error {
 	}
 	if _, err := db.Exec(`ALTER TABLE users ADD COLUMN encryption_envelope TEXT`); err != nil {
 		return fmt.Errorf("failed to add users.encryption_envelope: %w", err)
+	}
+	return nil
+}
+
+// addEncryptionPasskeysColumn adds the encryption_passkeys column holding the
+// client-side FBQENC passkey unlock blobs (WebAuthn PRF-wrapped master
+// secrets; ciphertext only).
+func addEncryptionPasskeysColumn(db *sql.DB) error {
+	hasColumn, err := tableHasColumn(db, "users", "encryption_passkeys")
+	if err != nil {
+		return err
+	}
+	if hasColumn {
+		return nil
+	}
+	if _, err := db.Exec(`ALTER TABLE users ADD COLUMN encryption_passkeys TEXT`); err != nil {
+		return fmt.Errorf("failed to add users.encryption_passkeys: %w", err)
 	}
 	return nil
 }

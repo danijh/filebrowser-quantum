@@ -196,3 +196,78 @@ func encryptionEnvelopeDeleteHandler(w http.ResponseWriter, r *http.Request, d *
 	}
 	return RenderJSON(w, r, map[string]string{"status": "ok"})
 }
+
+// maxPasskeysBytes bounds the client-supplied passkey blob map. Each entry
+// is a few hundred bytes; this only guards against abuse.
+const maxPasskeysBytes = 64 * 1024
+
+// parsePasskeysBody validates {"passkeys": {...}} and returns the compact
+// JSON object.
+func parsePasskeysBody(body []byte) (json.RawMessage, error) {
+	var req struct {
+		Passkeys json.RawMessage `json:"passkeys"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil, fmt.Errorf("invalid passkeys JSON: %w", err)
+	}
+	if len(req.Passkeys) == 0 || string(req.Passkeys) == "null" {
+		return nil, fmt.Errorf("passkeys must be a JSON object")
+	}
+	trimmed := bytes.TrimSpace(req.Passkeys)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, fmt.Errorf("passkeys must be a JSON object")
+	}
+	compact := &bytes.Buffer{}
+	if err := json.Compact(compact, trimmed); err != nil {
+		return nil, fmt.Errorf("invalid passkeys JSON: %w", err)
+	}
+	if compact.Len() > maxPasskeysBytes {
+		return nil, fmt.Errorf("passkeys blob too large")
+	}
+	return json.RawMessage(compact.Bytes()), nil
+}
+
+// encryptionPasskeysGetHandler returns the caller's FBQENC passkey-unlock
+// blob map so devices can offer biometric/PIN unlock. Entries are opaque
+// client-side ciphertext (PRF-wrapped master secrets).
+// GET /api/encryption/passkeys
+func encryptionPasskeysGetHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, error) {
+	blob, err := state.GetUserEncryptionPasskeys(d.User.ID)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	var passkeys json.RawMessage
+	if blob != "" {
+		passkeys = json.RawMessage(blob)
+	}
+	return RenderJSON(w, r, map[string]json.RawMessage{"passkeys": passkeys})
+}
+
+// encryptionPasskeysPutHandler stores the caller's passkey blob map.
+// Body: {"passkeys": {...}} — client merges entries before PUT.
+// PUT /api/encryption/passkeys
+func encryptionPasskeysPutHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, error) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPasskeysBytes+1024))
+	if err != nil {
+		return http.StatusBadRequest, fmt.Errorf("read passkeys: %w", err)
+	}
+	defer r.Body.Close()
+
+	passkeys, err := parsePasskeysBody(body)
+	if err != nil {
+		return http.StatusBadRequest, err
+	}
+	if err := state.SetUserEncryptionPasskeys(d.User.ID, string(passkeys)); err != nil {
+		return http.StatusInternalServerError, err
+	}
+	return RenderJSON(w, r, map[string]string{"status": "ok"})
+}
+
+// encryptionPasskeysDeleteHandler removes the caller's passkey blob map.
+// DELETE /api/encryption/passkeys
+func encryptionPasskeysDeleteHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, error) {
+	if err := state.ClearUserEncryptionPasskeys(d.User.ID); err != nil {
+		return http.StatusInternalServerError, err
+	}
+	return RenderJSON(w, r, map[string]string{"status": "ok"})
+}

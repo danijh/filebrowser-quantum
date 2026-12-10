@@ -891,6 +891,15 @@
     "recoveryRemove": "Remove recovery code",
     "recoverySetupDone": "Recovery code saved",
     "recoveryRemoved": "Recovery code removed",
+    "usePasskey": "Unlock with passkey / biometrics",
+    "passkeySupported": "Passkey unlock lets you open encrypted files with your device's fingerprint, face, or PIN instead of typing the passphrase. It works on any device where you register a passkey.",
+    "passkeyRegister": "Register passkey",
+    "passkeyRemove": "Remove passkeys",
+    "passkeyRegistered": "Passkey registered",
+    "passkeyRemoved": "Passkeys removed",
+    "passkeyFailed": "Passkey operation failed",
+    "passkeyNotSupported": "Passkeys are not supported on this device or browser",
+    "passkeysStatus": "Passkey unlock: {count} registered",
     "shareNoKey": "This file is encrypted and this share link does not include the decryption key."
   },
   "colors": {

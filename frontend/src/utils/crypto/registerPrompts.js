@@ -2,9 +2,10 @@
 // Import once at startup (main.ts).
 
 import { mutations } from "@/store/index.ts";
-import { setPassphrasePrompter, setRecoveryPrompter } from "./masterKey.js";
+import { setPassphrasePrompter, setRecoveryPrompter, hasPasskeyUnlock } from "./masterKey.js";
 
-setPassphrasePrompter(({ isNew, attempt, kind }) => {
+setPassphrasePrompter(async ({ isNew, attempt, kind }) => {
+  const hasPasskeys = !isNew && kind !== "share" ? await hasPasskeyUnlock() : false;
   return new Promise((resolve) => {
     let settled = false;
     const finish = (value) => {
@@ -19,6 +20,7 @@ setPassphrasePrompter(({ isNew, attempt, kind }) => {
         isNew,
         wrongAttempt: attempt > 0,
         kind: kind || "",
+        hasPasskeys,
         submitCallback: async (result) => finish(result),
       },
     });

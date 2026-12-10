@@ -203,6 +203,34 @@ blob          = { v:1, kdf, kdfId, params, salt, verifier, wrappedKey }
 - Mnemonic hanya ditampilkan sekali saat setup; yang "hilang" hanyalah
   passphrase — recovery code adalah satu-satunya jalan masuk.
 
+### 4.5 Passkey unlock (WebAuthn PRF, server-side per user)
+
+Alternatif passphrase: platform authenticator (Touch ID, Windows Hello,
+fingerprint Android, security key) dengan ekstensi **PRF** WebAuthn.
+
+```
+prf_out       = PRF_eval(credential, salt)          // 32 byte, stabil per salt
+kek_passkey   = prf_out (AES-256-GCM raw key)
+wrapped       = nonce(12) || AES-256-GCM(kek_passkey, nonce,
+                master_secret, AAD="fbqenc-passkey-v1")
+entry         = { salt, nonce, ct, createdAt }      // per credential id
+```
+
+- Map `credentialId -> entry` disimpan server-side per user (kolom
+  `users.encryption_passkeys`, endpoint `/api/encryption/passkeys`) —
+  ciphertext saja; output PRF tidak pernah keluar authenticator dan tidak
+  pernah dikirim/ disimpan.
+- Registrasi: `navigator.credentials.create` dengan
+  `prf.eval.byCredential.create=[salt]` → `prf.results.create.first` dipakai
+  membungkus `master_secret` (mentah, sama seperti recovery blob).
+- Unlock: `navigator.credentials.get` dengan
+  `prf.eval.first=salt` → `prf.results.first` → unwrap → import CryptoKey →
+  cache seperti unlock passphrase.
+- Tidak ada validasi server-side: blob tidak bisa dipakai tanpa authenticator
+  yang memegang credential PRF-nya (zero-knowledge tetap terjaga).
+- `rp.id` = hostname situs; credential bersifat per-device — setiap device
+  perlu registrasi passkey sendiri agar blob-nya bisa dibuka di device itu.
+
 ## 5. Algoritma ringkas
 
 | Peran | Algoritma |

@@ -53,3 +53,30 @@ export async function deleteMasterEnvelopeRemote() {
   });
   return res.json();
 }
+
+// FBQENC passkey-unlock endpoints. `passkeys` is a JSON object map of
+// credential-id -> { salt, nonce, ct, createdAt } where each entry is an
+// AES-GCM wrap of the raw master secret under that credential's WebAuthn PRF
+// output. All values are opaque client-side ciphertext.
+
+export async function getPasskeyEntries() {
+  const res = await fetchURL(getApiPath("encryption/passkeys"));
+  const data = await res.json();
+  return data?.passkeys ?? {};
+}
+
+export async function putPasskeyEntries(passkeys) {
+  const res = await fetchURL(getApiPath("encryption/passkeys"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ passkeys }),
+  });
+  return res.json();
+}
+
+export async function deletePasskeyEntries() {
+  const res = await fetchURL(getApiPath("encryption/passkeys"), {
+    method: "DELETE",
+  });
+  return res.json();
+}

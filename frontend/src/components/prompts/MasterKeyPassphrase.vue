@@ -34,6 +34,14 @@
       />
     </div>
     <button
+      v-if="hasPasskeys"
+      class="button mk-passkey-btn"
+      type="button"
+      @click="usePasskey"
+    >
+      {{ $t("encryption.usePasskey") }}
+    </button>
+    <button
       v-if="!useRecovery"
       class="button button--flat mk-recovery-link"
       type="button"
@@ -74,6 +82,7 @@ export default {
     isNew: { type: Boolean, default: false },
     wrongAttempt: { type: Boolean, default: false },
     kind: { type: String, default: "" },
+    hasPasskeys: { type: Boolean, default: false },
   },
   data() {
     return {
@@ -105,6 +114,10 @@ export default {
     },
   },
   methods: {
+    usePasskey() {
+      mutations.closeTopPrompt(undefined, { skipCancel: true });
+      this.submitCallback({ usePasskey: true });
+    },
     submit() {
       if (this.useRecovery) {
         if (!this.canSubmit) return;
@@ -136,6 +149,10 @@ export default {
   margin-bottom: 1em;
   color: var(--warningColor, #b8860b);
   font-size: 0.9em;
+}
+.mk-passkey-btn {
+  width: 100%;
+  margin-bottom: 0.75em;
 }
 .mk-recovery-link {
   margin-top: 0.75em;

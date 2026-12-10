@@ -20,6 +20,7 @@ import {
   putRecoveryBlob,
   getMasterEnvelope,
   putMasterEnvelope,
+  getPasskeyEntries,
 } from "@/api/encryption.js";
 
 const encoder = new TextEncoder();
@@ -786,6 +787,45 @@ export async function offerRecoverySetup(scope, kek) {
   }
 }
 
+// ---------- passkey (WebAuthn PRF) unlock ----------
+
+// Returns true when at least one passkey-unlock entry exists server-side —
+// used by the prompt UI to offer the "Use passkey" option.
+export async function hasPasskeyUnlock() {
+  try {
+    const entries = await getPasskeyEntries();
+    return !!entries && typeof entries === "object" && Object.keys(entries).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+// Unlocks the master key via a registered platform passkey (biometric/PIN).
+// The WebAuthn PRF output unwraps the stored master-secret blob; the result
+// is cached exactly like a passphrase unlock. Throws FbqencError on cancel.
+async function unlockMasterKeyWithPasskey(scope, envelope) {
+  const { unwrapMasterSecretWithPasskey } = await import("./passkey.js");
+  const masterBytes = await unwrapMasterSecretWithPasskey();
+  const kek = await importMasterKey(masterBytes);
+  cacheUnlockedKey(scope, kek);
+  await saveMasterKeyCrypto(scope, kek, envelope);
+  return kek;
+}
+
+// Wraps the current master key under a new platform passkey. `kek` must be
+// the extractable master CryptoKey (as returned by ensureMasterKey/create).
+// Returns the new credential id, or throws FbqencError.
+export async function registerPasskeyForScope(kek, username) {
+  const { registerPasskeyUnlock } = await import("./passkey.js");
+  return registerPasskeyUnlock(kek, username);
+}
+
+// Removes passkey-unlock entries server-side. With no id, removes all.
+export async function removePasskeyForScope(credId = null) {
+  const { removePasskeyEntry } = await import("./passkey.js");
+  return removePasskeyEntry(credId);
+}
+
 // ---------- unlock flow ----------
 
 // The UI registers a passphrase prompt here (see prompts/). It must resolve
@@ -840,10 +880,15 @@ export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
       isNew: !envelope,
       attempt,
     });
-    if (!result || (typeof result.passphrase !== "string" && !result.recoveryWords)) {
+    if (!result || (typeof result.passphrase !== "string" && !result.recoveryWords && !result.usePasskey)) {
       throw new FbqencError("Dibatalkan pengguna", "auth");
     }
     try {
+      // Passkey path: WebAuthn PRF unwraps the master secret — no KDF wait.
+      if (result.usePasskey) {
+        const kek = await unlockMasterKeyWithPasskey(scope, envelope);
+        return kek;
+      }
       // Recovery-code path: mnemonic unwraps the server blob directly.
       if (result.recoveryWords) {
         const kek = await unlockWithRecoveryCode(scope, result.recoveryWords);
