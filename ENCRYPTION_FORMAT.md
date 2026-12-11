@@ -33,7 +33,7 @@ Tiga lapis, berurutan dari yang paling otoritatif:
 | 76 | 4 | `chunk_size` | u32 LE, ukuran plaintext per chunk (default 4 MiB = `0x00400000`) |
 | 80 | 4 | `chunk_count` | u32 LE, `ceil(plaintext_size / chunk_size)`; `0` untuk file kosong |
 | 84 | 12 | `base_nonce` | nonce dasar acak 12 byte; nonce chunk diturunkan (lihat §3) |
-| 96 | 32 | `reserved` | semua `0x00`; parser harus toleran terhadap nilai non-zero (abaikan) |
+| 96 | 32 | `key_check` | fingerprint master key: `SHA-256(master_secret)` mentah, atau semua `0x00` bila tidak ada |
 
 Total header: **128 byte**.
 
@@ -60,7 +60,7 @@ Parser **harus** menolak file jika salah satu gagal:
   untuk `chunk_count > 0`, dan tepat `128` untuk file kosong — di mana
   `last_chunk_len = plaintext_size - (chunk_count - 1) * chunk_size`.
   Panjang file yang lebih pendek/panjang → corrupt (mendeteksi truncasi & data tambahan).
-- `reserved` diabaikan.
+- `key_check` **tidak masuk AAD** — parser lama mengabaikannya; ia hanya petunjuk pemilihan key pada keyring multi-secret (§4). Mengubahnya tidak merusak unwrap file key (kegagalan hanya salah pilih key → coba key lain).
 
 ## 3. Chunk data & nonce deterministik
 
@@ -95,19 +95,30 @@ AAD_i = magic[6] || version[1] || chunk_index u32 LE || plaintext_size u64 LE
 - `plaintext_size` mengikat field header ke autentikasi chunk.
 - Efek: chunk tidak bisa dipindah urutan, dihapus dari tengah, atau diubah tanpa terdeteksi; chunk terakhir juga terikat ukurannya via GCM tag.
 
-## 4. Master key envelope (IndexedDB lokal + opsional server)
+## 4. Master key envelope & keyring (IndexedDB lokal + server)
+
+Sejak keyring, satu scope user dapat memegang **beberapa master secret** (mis. key lama pra-rotasi, key yang diadopsi dari device lain, atau secret dari passkey/recovery). Tiap secret punya envelope sendiri; kunci map adalah fingerprint `keyId` = 16 hex char pertama dari `SHA-256(master_secret)` (sama dengan prefix `masterCheck`). Envelope tanpa `masterCheck` memakai id sementara `env:<envelopeId>` sampai pertama kali di-unlock lalu di-upgrade.
+
+Dokumen server berbentuk keyring:
+
+```json
+{ "v": 3, "primary": "<keyId>", "keys": { "<keyId>": { ...envelope v2... } },
+  "keyIds": { "<envelopeKeyId>": "<secretKeyId>" } }
+```
+
+`primary` = key untuk enkripsi baru; `keyIds` memetakan id envelope ke id secret (untuk mencocokkan fingerprint header).
 
 Sumber kebenaran ada dua lapis:
 
-1. **IndexedDB per browser/device** — cache cepat; tanpa ini setiap unlock butuh fetch server.
-2. **Server per user** (`users.encryption_envelope`, endpoint `/api/encryption/envelope`) — memungkinkan device/browser baru unlock hanya dengan passphrase. Envelope tetap ciphertext (salt + KDF params + verifier + wrapped master secret); passphrase tidak pernah keluar klien → zero-knowledge terjaga.
+1. **IndexedDB per browser/device** — cache cepat; simpan keyring (`kr:<scope>`) + CryptoKey per secret (`kek:<scope>:<keyId>`).
+2. **Server per user** (`users.encryption_envelope`, endpoint `/api/encryption/envelope`) — memungkinkan device/browser baru unlock hanya dengan passphrase. Envelope tetap ciphertext; passphrase tidak pernah keluar klien → zero-knowledge terjaga.
 
-Aturan sinkronisasi:
+Aturan sinkronisasi (**merge, bukan first-writer-wins**):
 
-- Device dengan envelope lokal me-*push* ke server hanya jika server kosong atau berisi envelope yang sama (`envId` = nonce `wrappedKey` untuk v2, `salt` untuk v1).
-- Jika server berisi envelope **berbeda** (master secret lain), `PUT` ditolak `409` — device lokal tetap memakai key-nya sendiri (first-writer-wins). Konflik dilaporkan ke konsol.
-- Device tanpa envelope lokal **mengadopsi** envelope server (menulis ke IndexedDB) lalu unlock normal dengan passphrase.
-- `DELETE /api/encryption/envelope` tersedia tapi tidak dipicu otomatis — menghapus envelope lokal ("lupakan device ini") tidak boleh memutus device lain.
+- `PUT` mengirim seluruh keyring lokal; server menyimpan **union per keyId** — key yang belum dikenal ditambah, key yang sudah ada tidak pernah ditimpa (keyId sama = secret sama, envelope mana pun membuka secret yang sama). Response mengembalikan dokumen hasil merge agar klien mengadopsi key yang belum dimilikinya.
+- Device tanpa keyring lokal **mengadopsi** keyring server (menulis ke IndexedDB) lalu unlock normal dengan passphrase.
+- Satu passphrase umumnya membuka **semua** envelope keyring (unlock massal per session); key yang gagal di-skip.
+- `DELETE /api/encryption/envelope` tersedia tapi tidak dipicu otomatis — menghapus keyring lokal ("lupakan device ini") tidak boleh memutus device lain.
 
 Fallback tanpa server copy: file ekspor/impor (§4.1) atau recovery blob (§4.3).
 

@@ -2,6 +2,9 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -75,9 +78,10 @@ func encryptionRecoveryDeleteHandler(w http.ResponseWriter, r *http.Request, d *
 	return RenderJSON(w, r, map[string]string{"status": "ok"})
 }
 
-// maxEnvelopeBytes bounds the client-supplied master-key envelope. The real
-// payload is a few hundred bytes; this only guards against abuse.
-const maxEnvelopeBytes = 16 * 1024
+// maxEnvelopeBytes bounds the client-supplied master-key envelope/keyring.
+// A keyring holds one ~500-byte envelope per master secret; this only
+// guards against abuse.
+const maxEnvelopeBytes = 64 * 1024
 
 // envelopeID mirrors the client-side envelope identity: the wrapped-key nonce
 // for v2 envelopes, the KDF salt for v1. Two envelopes with different ids wrap
@@ -128,6 +132,59 @@ func parseEnvelopeBody(body []byte) (json.RawMessage, string, error) {
 	return json.RawMessage(compact.Bytes()), envelopeID(json.RawMessage(compact.Bytes())), nil
 }
 
+// envelopeKeyID mirrors the client-side keyring key: the masterCheck
+// fingerprint (first 8 bytes of the SHA-256 digest, hex) when present,
+// otherwise "env:" + the legacy envelope identity. Two envelopes with the
+// same key wrap the same master secret.
+func envelopeKeyID(env json.RawMessage) string {
+	var parsed struct {
+		MasterCheck string `json:"masterCheck"`
+	}
+	if err := json.Unmarshal(env, &parsed); err == nil && parsed.MasterCheck != "" {
+		if raw, err := base64.StdEncoding.DecodeString(parsed.MasterCheck); err == nil && len(raw) >= 8 {
+			return hex.EncodeToString(raw[:8])
+		}
+	}
+	return "env:" + envelopeID(env)
+}
+
+// keyringView extracts the "keys" map from a v3 keyring document. The second
+// return value is false for legacy single-envelope documents.
+func keyringView(env json.RawMessage) (map[string]json.RawMessage, bool) {
+	var probe struct {
+		Keys map[string]json.RawMessage `json:"keys"`
+	}
+	if err := json.Unmarshal(env, &probe); err != nil || probe.Keys == nil {
+		return nil, false
+	}
+	return probe.Keys, true
+}
+
+// keyringAux extracts the auxiliary top-level fields (primary, keyIds) from
+// a stored or incoming document.
+func keyringAux(env json.RawMessage) (primary string, keyIds map[string]string) {
+	var probe struct {
+		Primary string            `json:"primary"`
+		KeyIds  map[string]string `json:"keyIds"`
+	}
+	if err := json.Unmarshal(env, &probe); err == nil {
+		return probe.Primary, probe.KeyIds
+	}
+	return "", nil
+}
+
+// envelopeKeys normalizes any stored envelope document — legacy single
+// envelope or v3 keyring — into a keyID -> envelope map.
+func envelopeKeys(env json.RawMessage) map[string]json.RawMessage {
+	if env == nil {
+		return map[string]json.RawMessage{}
+	}
+	if keys, ok := keyringView(env); ok {
+		return keys
+	}
+	return map[string]json.RawMessage{envelopeKeyID(env): env}
+}
+
 // encryptionEnvelopeGetHandler returns the caller's FBQENC master-key
 // envelope so other devices can unlock with the passphrase. The envelope is
 // opaque client-side ciphertext; the passphrase never leaves the client.
@@ -142,6 +199,10 @@ func encryptionEnvelopeGetHandler(w http.ResponseWriter, r *http.Request, d *Con
 	if blob != "" {
 		envelope = json.RawMessage(blob)
 		envID = envelopeID(envelope)
+		if envID == "" {
+			sum := sha256.Sum256([]byte(blob))
+			envID = "v3:" + hex.EncodeToString(sum[:8])
+		}
 	}
 	return RenderJSON(w, r, map[string]any{
 		"envelope": envelope,
@@ -150,10 +211,13 @@ func encryptionEnvelopeGetHandler(w http.ResponseWriter, r *http.Request, d *Con
 }
 
 // encryptionEnvelopePutHandler stores the caller's FBQENC master-key
-// envelope. First writer wins: if a different envelope (different master
-// secret) is already stored, the request is rejected with 409 so a device
-// holding a stale or accidentally-created key cannot silently overwrite the
-// canonical one. Body: {"envelope": {...}}.
+// envelope/keyring. Documents are merged per key: a key the server does not
+// know is added; an existing key is never overwritten (same keyId means the
+// same master secret, so either envelope unwraps to it). This lets every
+// device converge to the union of all master secrets — files encrypted
+// under any of them stay decryptable everywhere the passphrase is known.
+// Body: {"envelope": {...}} — either a single v1/v2 envelope or a
+// {"keys": {...}} keyring document.
 // PUT /api/encryption/envelope
 func encryptionEnvelopePutHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, error) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxEnvelopeBytes+1024))
@@ -162,7 +226,7 @@ func encryptionEnvelopePutHandler(w http.ResponseWriter, r *http.Request, d *Con
 	}
 	defer r.Body.Close()
 
-	envelope, envID, err := parseEnvelopeBody(body)
+	envelope, _, err := parseEnvelopeBody(body)
 	if err != nil {
 		return http.StatusBadRequest, err
 	}
@@ -171,21 +235,72 @@ func encryptionEnvelopePutHandler(w http.ResponseWriter, r *http.Request, d *Con
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
+
+	mergedKeys := map[string]json.RawMessage{}
+	var existingDoc json.RawMessage
 	if existing != "" {
-		existingID := envelopeID(json.RawMessage(existing))
-		if existingID != envID {
-			return RenderJSON(w, r, map[string]any{
-				"error":   "a different master key envelope is already stored",
-				"envId":   existingID,
-				"message": "envelope conflict",
-			}, http.StatusConflict)
+		existingDoc = json.RawMessage(existing)
+		for k, v := range envelopeKeys(existingDoc) {
+			mergedKeys[k] = v
+		}
+	}
+	changed := false
+	for k, v := range envelopeKeys(envelope) {
+		if _, ok := mergedKeys[k]; !ok {
+			mergedKeys[k] = v
+			changed = true
 		}
 	}
 
-	if err := state.SetUserEncryptionEnvelope(d.User.ID, string(envelope)); err != nil {
+	// Nothing new to store — return the canonical document unchanged.
+	if existing != "" && !changed {
+		sum := sha256.Sum256([]byte(existing))
+		return RenderJSON(w, r, map[string]any{
+			"status":   "ok",
+			"envId":    "v3:" + hex.EncodeToString(sum[:8]),
+			"envelope": existingDoc,
+		})
+	}
+
+	// Merge auxiliary fields: existing wins, incoming fills gaps.
+	primary, keyIds := keyringAux(existingDoc)
+	inPrimary, inKeyIds := keyringAux(envelope)
+	if primary == "" {
+		primary = inPrimary
+	}
+	if keyIds == nil {
+		keyIds = inKeyIds
+	} else {
+		for k, v := range inKeyIds {
+			if _, ok := keyIds[k]; !ok {
+				keyIds[k] = v
+			}
+		}
+	}
+
+	doc := map[string]any{
+		"v":    3,
+		"keys": mergedKeys,
+	}
+	if len(keyIds) > 0 {
+		doc["keyIds"] = keyIds
+	}
+	if primary != "" {
+		doc["primary"] = primary
+	}
+	stored, err := json.Marshal(doc)
+	if err != nil {
 		return http.StatusInternalServerError, err
 	}
-	return RenderJSON(w, r, map[string]string{"status": "ok", "envId": envID})
+	if err := state.SetUserEncryptionEnvelope(d.User.ID, string(stored)); err != nil {
+		return http.StatusInternalServerError, err
+	}
+	sum := sha256.Sum256(stored)
+	return RenderJSON(w, r, map[string]any{
+		"status":   "ok",
+		"envId":    "v3:" + hex.EncodeToString(sum[:8]),
+		"envelope": json.RawMessage(stored),
+	})
 }
 
 // encryptionEnvelopeDeleteHandler removes the caller's master-key envelope.

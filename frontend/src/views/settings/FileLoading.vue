@@ -153,8 +153,6 @@ import HelpTooltipIcon from "@/components/HelpTooltipIcon.vue";
 import { state, mutations, getters } from "@/store";
 import ToggleSwitch from "@/components/settings/ToggleSwitch.vue";
 import {
-  clearUnlockedKey,
-  deleteMasterKeyCrypto,
   ensureMasterKey,
   loadMasterEnvelope,
   masterKeyFileName,
@@ -270,8 +268,9 @@ export default {
           notify.showErrorToast(this.$t("encryption.keyImportFailed"));
           return;
         }
-        clearUnlockedKey(scope);
-        await deleteMasterKeyCrypto(scope);
+        // The imported envelope joins the keyring alongside existing keys —
+        // do NOT clear unlocked/persisted keys; files under the imported
+        // secret unlock lazily via resolveMasterFileKey.
         await this.refreshMasterKeyState();
         notify.showSuccessToast(this.$t("encryption.keyImported"));
       } catch (e) {

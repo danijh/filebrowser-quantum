@@ -219,13 +219,12 @@ import {
   HEADER_SIZE,
   isEncryptedItem,
   parseHeader,
-  unwrapFileKey,
   wrapRawFileKey,
 } from "@/utils/crypto/fbqenc";
 import {
   bytesToBase64,
   createShareKey,
-  ensureMasterKey,
+  resolveMasterFileKey,
 } from "@/utils/crypto/masterKey";
 //import ViewMode from "@/components/settings/ViewMode.vue";
 
@@ -684,10 +683,9 @@ export default {
      */
     async buildShareEncryption() {
       const scope = `user:${state.user?.username || "default"}`;
-      const masterKek = await ensureMasterKey(scope);
       const headerBytes = await this.fetchEncHeaderBytes();
       const header = parseHeader(headerBytes);
-      const fileKey = await unwrapFileKey(masterKek, header);
+      const fileKey = await resolveMasterFileKey(scope, header);
       const shareKey = await createShareKey(this.encPassphrase);
       const { wrapNonce, wrappedKey } = await wrapRawFileKey(shareKey.kek, header, fileKey);
       return {

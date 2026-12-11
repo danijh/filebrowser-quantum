@@ -6,7 +6,7 @@
 // The sidecar is itself FBQENC-encrypted under the same master KEK, so the
 // server only ever sees ciphertext and no schema changes are needed.
 import { encryptBlob, decryptBlob } from "./fbqenc.js";
-import { tryMasterKey } from "./masterKey.js";
+import { tryMasterKey, resolveMasterFileKey } from "./masterKey.js";
 import { state } from "@/store/index.ts";
 import { resourcesApi } from "@/api/index.js";
 
@@ -253,7 +253,9 @@ export async function getEncryptedThumbBlob(source, path) {
       const kek = await tryMasterKey(masterScope());
       if (!kek) return null;
       const cipher = await resourcesApi.fetchRawBlob({ path: encThumbPath(path), source });
-      return await decryptBlob(cipher, kek);
+      return await decryptBlob(cipher, kek, undefined, (header) =>
+        resolveMasterFileKey(masterScope(), header, { prompt: false }),
+      );
     })();
     thumbBlobCache.set(key, pending);
     pending.catch(() => thumbBlobCache.delete(key));

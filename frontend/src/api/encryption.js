@@ -28,9 +28,10 @@ export async function deleteRecoveryBlob() {
 
 // FBQENC master-key envelope endpoints. The envelope is opaque client-side
 // ciphertext (KDF params + wrapped master secret) — storing it server-side
-// lets a new device unlock with just the passphrase. PUT is first-writer-wins:
-// a different envelope yields HTTP 409 so a stale key cannot overwrite the
-// canonical one.
+// lets a new device unlock with just the passphrase. PUT merges per key:
+// the server stores a {"keys": {...}} keyring union so every device
+// converges to all known master secrets; the response returns the merged
+// document so the client can adopt keys it did not have.
 
 export async function getMasterEnvelope() {
   const res = await fetchURL(getApiPath("encryption/envelope"));

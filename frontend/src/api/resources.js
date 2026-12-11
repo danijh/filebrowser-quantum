@@ -23,6 +23,7 @@ import {
 import {
   ensureMasterKey,
   ensureShareKey,
+  resolveMasterFileKey,
   unwrapShareFileKey,
 } from "@/utils/crypto/masterKey.js"
 
@@ -799,7 +800,10 @@ export async function fetchDecryptedBlob(file, { signal, onProgress } = {}) {
   // non-safelisted header would fail the CORS preflight. Auth rides on the
   // same-origin session cookie; sessionId stays a query param.
   const [kek, response] = await Promise.all([
-    ensureMasterKey(scope),
+    // Never create a fresh master key just to decrypt — an encrypted file
+    // implies an envelope exists somewhere; creating one would only pollute
+    // the keyring with a key that cannot open this file.
+    ensureMasterKey(scope, { createIfMissing: false }),
     fetch(url, { credentials: "same-origin", signal }),
   ])
   dbg(`key+response (status ${response.status})`)
@@ -814,7 +818,7 @@ export async function fetchDecryptedBlob(file, { signal, onProgress } = {}) {
   const blob = await decryptBlob(response.body, kek, (loaded, total) => {
     dbg(`decrypt progress ${loaded}/${total ?? "?"}`)
     onProgress?.(loaded, total)
-  })
+  }, (header) => resolveMasterFileKey(scope, header))
   dbg("decrypt done")
   return blob
 }

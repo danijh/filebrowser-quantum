@@ -12,6 +12,8 @@ import {
   KEYCHECK_PLAINTEXT,
   NONCE_SIZE,
   PBKDF2_ITERATIONS,
+  keyIdFromDigest,
+  kekFingerprint,
   unwrapFileKey,
 } from "./fbqenc.js";
 import { generateMnemonic, parseMnemonic } from "./mnemonic.js";
@@ -210,19 +212,6 @@ async function verifyMasterCheck(masterBytes, check) {
   return (await masterSecretCheck(masterBytes)) === check;
 }
 
-// Adds a masterCheck to an envelope that lacks one, using the already
-// unlocked key. Fire-and-forget — never blocks or fails the unlock.
-async function maybeUpgradeEnvelopeCheck(scope, envelope, kek) {
-  try {
-    if (!envelope?.wrappedKey || envelope.masterCheck) return;
-    const masterBytes = await exportMasterBytes(kek);
-    const upgraded = { ...envelope, masterCheck: await masterSecretCheck(masterBytes) };
-    await saveMasterEnvelope(scope, upgraded);
-  } catch {
-    // Best-effort upgrade only.
-  }
-}
-
 // Creates a new master-key envelope for `passphrase` and returns
 // { envelope, kek }. The envelope is safe to persist; kek stays in memory.
 // v2 envelopes wrap a random master secret; v1 envelopes (KEK = KDF output
@@ -336,6 +325,36 @@ function idbPut(key, value) {
   );
 }
 
+function idbDelete(key) {
+  return dbReady().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE, "readwrite");
+        tx.objectStore(STORE).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      }),
+  );
+}
+
+function idbDeletePrefix(prefix) {
+  return dbReady().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE, "readwrite");
+        const store = tx.objectStore(STORE);
+        const req = store.getAllKeys();
+        req.onsuccess = () => {
+          for (const k of req.result) {
+            if (typeof k === "string" && k.startsWith(prefix)) store.delete(k);
+          }
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      }),
+  );
+}
+
 // Envelope is stored per scope key (e.g. username or "share:<hash>").
 // Envelope identity — must stay in sync with envelopeID() in
 // backend/internal/web/encryption.go: v2 envelopes are identified by the
@@ -347,161 +366,286 @@ function envelopeId(envelope) {
   return "";
 }
 
-// Server-side envelope sync state per scope: "done" | "conflict" | absent.
-// The server copy is the canonical envelope so a new device/browser can
-// unlock with just the passphrase. Local IndexedDB stays the fast cache.
+// ---------- master-key keyring ----------
+//
+// A scope can hold MULTIPLE master secrets: keys created before a passphrase
+// change, keys adopted from another device, or keys recovered via passkey/
+// recovery blob. Each secret has its own envelope. The keyring map key is
+// the secret fingerprint id (keyIdFromDigest of the masterCheck SHA-256);
+// envelopes without masterCheck fall back to `env:<envelopeId>` until they
+// are unlocked once and upgraded.
+//
+// keyIds maps envelopeKeyId -> secretKeyId, learned at unlock time so FBQENC
+// header fingerprints (which carry the secret id) can find the right key.
+
+const KR_VERSION = 1;
+const krIdbKey = (scope) => `kr:${scope}`;
+const kekRecordKey = (scope, secretKeyId) => `kek:${scope}:${secretKeyId}`;
+
+function envelopeKeyId(env) {
+  if (env?.masterCheck) {
+    try {
+      const id = keyIdFromDigest(b64decode(env.masterCheck));
+      if (id) return id;
+    } catch {
+      /* fall through */
+    }
+  }
+  return `env:${envelopeId(env)}`;
+}
+
+function secretKeyIdForEnvelope(env) {
+  // The secret id is only knowable without unlocking when masterCheck exists.
+  return env?.masterCheck ? envelopeKeyId(env) : "";
+}
+
+function isEnvelopeObject(v) {
+  return !!v && typeof v === "object" && typeof v.salt === "string" && typeof v.verifier === "string";
+}
+
+// Normalizes any stored representation — legacy single envelope, v3 server
+// keyring doc, or local keyring record — into { primary, keys: Map, keyIds: Map }.
+function normalizeKeyring(value) {
+  const keys = new Map();
+  const keyIds = new Map();
+  let primary = "";
+  const raw = value && typeof value === "object" ? value : null;
+  if (raw?.keys && typeof raw.keys === "object") {
+    for (const [id, env] of Object.entries(raw.keys)) {
+      if (isEnvelopeObject(env)) keys.set(id, env);
+    }
+    if (raw.keyIds && typeof raw.keyIds === "object") {
+      for (const [a, b] of Object.entries(raw.keyIds)) keyIds.set(a, b);
+    }
+    primary = typeof raw.primary === "string" ? raw.primary : "";
+  } else if (isEnvelopeObject(raw)) {
+    const id = envelopeKeyId(raw);
+    keys.set(id, raw);
+    const sid = secretKeyIdForEnvelope(raw);
+    if (sid) keyIds.set(id, sid);
+    primary = id;
+  }
+  if (!primary && keys.size) primary = keys.keys().next().value;
+  return { primary, keys, keyIds };
+}
+
+function serializeKeyring(kr) {
+  return {
+    v: KR_VERSION,
+    primary: kr.primary,
+    keys: Object.fromEntries(kr.keys),
+    keyIds: Object.fromEntries(kr.keyIds),
+  };
+}
+
+// Server-side keyring sync state per scope: "done" | absent. Sync runs once
+// per session; PUT merges are idempotent so repeat calls are cheap anyway.
 const envelopeSyncState = new Map();
 
 function isUserScope(scope) {
   return typeof scope === "string" && scope.startsWith("user:");
 }
 
-// Pushes a locally-held envelope to the server when the server has none (or
-// the same one). A different server envelope means another device holds a
-// different master secret — local wins (it is the key that encrypted this
-// device's files), the conflict is logged once per session.
-async function syncEnvelopeToServer(scope, envelope) {
-  if (!isUserScope(scope)) return;
-  const state = envelopeSyncState.get(scope);
-  if (state === "done" || state === "conflict") return;
+async function saveKeyringLocal(scope, kr) {
   try {
-    const remote = await getMasterEnvelope();
-    if (remote && envelopeId(remote) !== envelopeId(envelope)) {
-      envelopeSyncState.set(scope, "conflict");
-      console.warn(
-        "[fbqenc] master key envelope conflict: this device holds a different " +
-          "master secret than the server copy; keeping the local one",
-      );
-      return;
+    await idbPut(krIdbKey(scope), serializeKeyring(kr));
+  } catch {
+    /* IndexedDB unavailable */
+  }
+}
+
+// Reads the local keyring, migrating the legacy single-envelope record.
+async function readLocalKeyring(scope) {
+  try {
+    let value = await idbGet(krIdbKey(scope));
+    if (!value) {
+      const legacy = await idbGet(scope);
+      if (legacy) {
+        value = serializeKeyring(normalizeKeyring(legacy));
+        await idbPut(krIdbKey(scope), value);
+        await idbDelete(scope);
+      }
     }
-    if (remote) {
-      envelopeSyncState.set(scope, "done");
-      return;
+    return normalizeKeyring(value);
+  } catch {
+    return normalizeKeyring(null);
+  }
+}
+
+// Merges the server keyring into the local one (adopting remote-only
+// envelopes) and pushes local-only keys. The backend merge is union-per-key,
+// so devices converge to the union of all master secrets — no more 409
+// split-brain. Runs at most once per scope per session.
+async function syncKeyringWithServer(scope, kr) {
+  if (!isUserScope(scope)) return;
+  if (envelopeSyncState.get(scope) === "done") return;
+  try {
+    const remote = normalizeKeyring(await getMasterEnvelope());
+    let dirty = false;
+    for (const [id, env] of remote.keys) {
+      if (!kr.keys.has(id)) {
+        kr.keys.set(id, env);
+        const sid = secretKeyIdForEnvelope(env);
+        if (sid) kr.keyIds.set(id, sid);
+        dirty = true;
+      }
     }
-    await putMasterEnvelope(envelope);
+    const remoteIds = new Set(remote.keys.keys());
+    const missingRemote = [...kr.keys.keys()].filter((id) => !remoteIds.has(id));
+    if (missingRemote.length > 0 || remote.keys.size === 0) {
+      await pushKeyringToServer(scope, kr);
+    } else if (dirty) {
+      await saveKeyringLocal(scope, kr);
+    }
     envelopeSyncState.set(scope, "done");
   } catch (err) {
-    // Offline or server without envelope support — retry next call.
-    console.debug("[fbqenc] envelope sync failed:", err?.message || err);
+    // Offline or older server — retry next session/call.
+    console.debug("[fbqenc] keyring sync failed:", err?.message || err);
   }
 }
 
+export async function loadMasterKeyring(scope) {
+  const kr = await readLocalKeyring(scope);
+  await syncKeyringWithServer(scope, kr);
+  return kr;
+}
+
+// Compat: returns the primary envelope (single-envelope view) for callers
+// that only need "does a master key exist" / export flows.
 export async function loadMasterEnvelope(scope) {
   try {
-    const local = await idbGet(scope);
-    if (local) {
-      void syncEnvelopeToServer(scope, local);
-      return local;
-    }
-    // No local envelope — adopt the server copy so a new device/browser can
-    // unlock with the passphrase alone.
-    if (isUserScope(scope)) {
-      const remote = await getMasterEnvelope();
-      if (remote) {
-        await idbPut(scope, remote);
-        return remote;
-      }
-    }
+    const kr = await loadMasterKeyring(scope);
+    const env = kr.keys.get(kr.primary) || kr.keys.values().next().value || null;
+    return env;
+  } catch {
     return null;
-  } catch {
-    return null; // IndexedDB unavailable (private mode etc.)
   }
 }
 
+// Compat: upserts a single envelope into the keyring and syncs.
 export async function saveMasterEnvelope(scope, envelope) {
+  if (!envelope || typeof envelope !== "object") return false;
   try {
-    await idbPut(scope, envelope);
-  } catch {
-    return false;
-  }
-  // Best-effort server copy so other devices can unlock with the passphrase.
-  // A 409 means the server already holds a different master secret — the
-  // local envelope still wins on this device; syncEnvelopeToServer will log
-  // the conflict on the next load.
-  if (isUserScope(scope)) {
-    try {
-      await putMasterEnvelope(envelope);
-      envelopeSyncState.set(scope, "done");
-    } catch (err) {
-      if (err?.status === 409) {
-        envelopeSyncState.set(scope, "conflict");
+    const kr = await loadMasterKeyring(scope);
+    const id = envelopeKeyId(envelope);
+    kr.keys.set(id, envelope);
+    const sid = secretKeyIdForEnvelope(envelope);
+    if (sid) kr.keyIds.set(id, sid);
+    if (!kr.primary) kr.primary = id;
+    await saveKeyringLocal(scope, kr);
+    if (isUserScope(scope)) {
+      try {
+        const res = await putMasterEnvelope(serializeKeyring(kr));
+        const merged = normalizeKeyring(res?.envelope);
+        let dirty = false;
+        for (const [mid, menv] of merged.keys) {
+          if (!kr.keys.has(mid)) {
+            kr.keys.set(mid, menv);
+            dirty = true;
+          }
+        }
+        if (dirty) await saveKeyringLocal(scope, kr);
+        envelopeSyncState.set(scope, "done");
+      } catch (err) {
+        if (err?.status === 409) envelopeSyncState.set(scope, "conflict");
       }
     }
-  }
-  return true;
-}
-
-export async function deleteMasterEnvelope(scope) {
-  try {
-    const db = await dbReady();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).delete(scope);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
-    return false;
-  }
-  // NOTE: deliberately does not touch the server copy — deleting the local
-  // envelope ("forget this device") must not strand other devices. The
-  // server envelope is only replaced via saveMasterEnvelope or removed
-  // explicitly through deleteMasterEnvelopeRemote.
-  envelopeSyncState.delete(scope);
-  return true;
-}
-
-// ---------- unlocked CryptoKey persistence ----------
-//
-// The unlocked file-wrap CryptoKey is stored in IndexedDB (structured clone
-// keeps it non-extractable to page JS via subtle.exportKey only if created
-// non-extractable — ours is extractable for the recovery flow, so treat this
-// store as "remember this device"). Presence means this browser/profile can
-// encrypt/decrypt without re-entering the passphrase; a new device still
-// needs the passphrase or the recovery code.
-
-const kekIdbKey = (scope) => `kek:${scope}`;
-
-export async function saveMasterKeyCrypto(scope, kek, envelope = null) {
-  try {
-    await idbPut(kekIdbKey(scope), {
-      kek,
-      env: envelopeId(envelope),
-    });
     return true;
   } catch {
     return false;
   }
 }
 
-// Returns { kek, env } or null. Legacy records that stored a bare CryptoKey
-// (pre envelope-binding) are rejected: they may belong to a rotated master
-// secret, and one passphrase/recovery unlock re-saves a bound record.
-export async function loadMasterKeyCrypto(scope) {
+export async function deleteMasterEnvelope(scope) {
   try {
-    const value = await idbGet(kekIdbKey(scope));
-    if (
-      value &&
-      typeof value === "object" &&
-      value.kek instanceof CryptoKey
-    ) {
-      return { kek: value.kek, env: value.env || "" };
+    const kr = await readLocalKeyring(scope);
+    await idbDelete(krIdbKey(scope));
+    await idbDelete(scope); // legacy record, if any
+    for (const sid of kr.keyIds.values()) {
+      await idbDelete(kekRecordKey(scope, sid));
     }
-    return null;
+    await idbDeletePrefix(`kek:${scope}:`);
+    await idbDelete(`kek:${scope}`); // legacy kek record
+  } catch {
+    return false;
+  }
+  // NOTE: deliberately does not touch the server copy — deleting the local
+  // keyring ("forget this device") must not strand other devices.
+  envelopeSyncState.delete(scope);
+  unlockedKeys.delete(scope);
+  return true;
+}
+
+// ---------- unlocked CryptoKey persistence ----------
+//
+// Unlocked master CryptoKeys are stored per secretKeyId so every key in the
+// keyring stays unlocked on this device without re-asking the passphrase.
+
+// Derives the secret fingerprint id from an unlocked CryptoKey.
+async function keyIdForKek(kek) {
+  const fp = await kekFingerprint(kek);
+  return fp ? keyIdFromDigest(fp) : "";
+}
+
+// b64 of the raw SHA-256 fingerprint — matches envelope.masterCheck format.
+async function checkB64ForKek(kek) {
+  const fp = await kekFingerprint(kek);
+  return fp ? b64encode(fp) : null;
+}
+
+export async function saveMasterKeyCrypto(scope, kek, envelope = null) {
+  try {
+    let keyId = "";
+    if (envelope?.masterCheck) {
+      keyId = keyIdFromDigest(b64decode(envelope.masterCheck));
+    }
+    if (!keyId) keyId = await keyIdForKek(kek);
+    if (!keyId) return null;
+    await idbPut(kekRecordKey(scope, keyId), { kek, keyId });
+    const slot = keySlot(scope);
+    slot.keys.set(keyId, kek);
+    return keyId;
   } catch {
     return null;
   }
 }
 
+// Returns Map<secretKeyId, CryptoKey> of persisted (non-expired) keys,
+// migrating the legacy single `kek:{scope}` record.
+async function loadPersistedKeys(scope) {
+  const map = new Map();
+  try {
+    const kr = await readLocalKeyring(scope);
+    for (const sid of new Set(kr.keyIds.values())) {
+      if (!sid) continue;
+      const rec = await idbGet(kekRecordKey(scope, sid));
+      if (rec?.kek instanceof CryptoKey) map.set(sid, rec.kek);
+    }
+    // Envelopes whose secret id is already their map key.
+    for (const id of kr.keys.keys()) {
+      if (kr.keyIds.get(id) === id || !kr.keyIds.has(id)) {
+        const rec = await idbGet(kekRecordKey(scope, id));
+        if (rec?.kek instanceof CryptoKey && !map.has(id)) map.set(id, rec.kek);
+      }
+    }
+    const legacy = await idbGet(`kek:${scope}`);
+    if (legacy?.kek instanceof CryptoKey) {
+      const sid = (await keyIdForKek(legacy.kek)) || `env:${legacy.env || "unknown"}`;
+      await idbPut(kekRecordKey(scope, sid), { kek: legacy.kek, keyId: sid });
+      if (!map.has(sid)) map.set(sid, legacy.kek);
+      await idbDelete(`kek:${scope}`);
+    }
+  } catch {
+    /* ignore */
+  }
+  return map;
+}
+
 export async function deleteMasterKeyCrypto(scope) {
   try {
-    const db = await dbReady();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).delete(kekIdbKey(scope));
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+    await idbDeletePrefix(`kek:${scope}:`);
+    await idbDelete(`kek:${scope}`);
+    unlockedKeys.delete(scope);
     return true;
   } catch {
     return false;
@@ -509,15 +653,39 @@ export async function deleteMasterKeyCrypto(scope) {
 }
 
 // ---------- in-memory unlocked KEK cache ----------
+//
+// scope -> { primary: secretKeyId, keys: Map<secretKeyId, CryptoKey> }.
+// `primary` is the key used for NEW encryptions; decrypt picks per-file via
+// the header fingerprint (resolveMasterFileKey).
 
-const unlockedKeys = new Map(); // scope -> CryptoKey (non-extractable)
+const unlockedKeys = new Map();
 
-export function cacheUnlockedKey(scope, kek) {
-  unlockedKeys.set(scope, kek);
+function keySlot(scope) {
+  let slot = unlockedKeys.get(scope);
+  if (!slot) {
+    slot = { primary: null, keys: new Map() };
+    unlockedKeys.set(scope, slot);
+  }
+  return slot;
 }
 
+export function cacheUnlockedKey(scope, kek, keyId = null) {
+  const slot = keySlot(scope);
+  const id = keyId || "";
+  slot.keys.set(id || "__default__", kek);
+  if (!slot.primary) slot.primary = id || "__default__";
+}
+
+// Primary unlocked key (used for new encryptions) or null.
 export function getUnlockedKey(scope) {
-  return unlockedKeys.get(scope) || null;
+  const slot = unlockedKeys.get(scope);
+  if (!slot || slot.keys.size === 0) return null;
+  return slot.keys.get(slot.primary) || slot.keys.values().next().value;
+}
+
+export function allUnlockedKeys(scope) {
+  const slot = unlockedKeys.get(scope);
+  return slot ? [...slot.keys.entries()] : [];
 }
 
 export function clearUnlockedKey(scope) {
@@ -848,25 +1016,107 @@ export async function hasPasskeyUnlock() {
   }
 }
 
+// Caches an already-unwrapped master CryptoKey under its secret fingerprint
+// id and persists it for this device. Also registers the secret id in the
+// keyring (self-mapping) so loadPersistedKeys finds the record again next
+// session even when the secret has no envelope (passkey/recovery-only).
+// Returns the secretKeyId.
+async function adoptUnlockedKek(scope, kek) {
+  const sid = (await keyIdForKek(kek)) || "__default__";
+  const slot = keySlot(scope);
+  slot.keys.set(sid, kek);
+  if (!slot.primary || slot.primary === "__default__") slot.primary = sid;
+  await saveMasterKeyCrypto(scope, kek);
+  if (sid !== "__default__") {
+    try {
+      const kr = await readLocalKeyring(scope);
+      let known = false;
+      for (const s of kr.keyIds.values()) {
+        if (s === sid) { known = true; break; }
+      }
+      if (!known) {
+        kr.keyIds.set(sid, sid);
+        await saveKeyringLocal(scope, kr);
+        void pushKeyringToServer(scope, kr);
+      }
+    } catch { /* keyring unavailable — persisted key still works */ }
+  }
+  return sid;
+}
+
 // Unlocks the master key via a registered platform passkey (biometric/PIN).
-// The WebAuthn PRF output unwraps the stored master-secret blob; the result
-// is cached exactly like a passphrase unlock. Throws FbqencError on cancel.
-async function unlockMasterKeyWithPasskey(scope, envelope) {
+// The PRF output unwraps the stored master-secret blob; the result is cached
+// under its own secret id — passkeys may wrap any keyring member, not just
+// the primary. Throws FbqencError on cancel.
+async function unlockMasterKeyWithPasskey(scope, kr) {
   const { unwrapMasterSecretWithPasskey } = await import("./passkey.js");
   const masterBytes = await unwrapMasterSecretWithPasskey();
-  // When the envelope carries a masterCheck (stamped by a passphrase
-  // unlock), the passkey secret must match it — otherwise the passkey wraps
-  // a stale master secret and would silently shadow the canonical key.
-  if (!(await verifyMasterCheck(masterBytes, envelope?.masterCheck))) {
-    throw new FbqencError(
-      "Passkey tidak cocok dengan master key saat ini",
-      "auth",
-    );
-  }
   const kek = await importMasterKey(masterBytes);
-  cacheUnlockedKey(scope, kek);
-  await saveMasterKeyCrypto(scope, kek, envelope);
-  return kek;
+  return adoptUnlockedKek(scope, kek);
+}
+
+// Unlocks every envelope in the keyring with `passphrase`, caching each
+// success under its secret id. Envelopes that fail (different passphrase or
+// stale) are skipped — with multiple keys the same passphrase usually opens
+// all of them, but a subset is still useful. Throws FbqencError('auth')
+// when none succeed so the caller can reprompt.
+async function unlockKeyringWithPassphrase(scope, kr, passphrase) {
+  const slot = keySlot(scope);
+  let unlocked = 0;
+  let lastErr = null;
+  let dirty = false;
+  for (const [storedId, env] of kr.keys) {
+    try {
+      const kek = await unlockMasterKey(passphrase, env);
+      const sid = (await keyIdForKek(kek)) || storedId;
+      // Stamp masterCheck on envelopes proven by this unlock — upgrades
+      // legacy envelopes so future syncs carry the fingerprint.
+      if (!env.masterCheck) {
+        const check = await checkB64ForKek(kek);
+        if (check) {
+          kr.keys.set(storedId, { ...env, masterCheck: check });
+          dirty = true;
+        }
+      }
+      if (!kr.keyIds.has(storedId)) kr.keyIds.set(storedId, sid);
+      slot.keys.set(sid, kek);
+      if (!slot.primary || slot.primary === "__default__") slot.primary = sid;
+      await saveMasterKeyCrypto(scope, kek);
+      unlocked++;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (dirty) await saveKeyringLocal(scope, kr);
+  if (unlocked === 0) {
+    throw lastErr instanceof FbqencError
+      ? lastErr
+      : new FbqencError("Passphrase master key salah", "auth");
+  }
+  return unlocked;
+}
+
+// Pushes the local keyring to the server (merge semantics — existing keys
+// win server-side) and adopts any keys the merged result adds.
+async function pushKeyringToServer(scope, kr) {
+  if (!isUserScope(scope)) return;
+  try {
+    const res = await putMasterEnvelope(serializeKeyring(kr));
+    const merged = normalizeKeyring(res?.envelope);
+    let dirty = false;
+    for (const [id, env] of merged.keys) {
+      if (!kr.keys.has(id)) {
+        kr.keys.set(id, env);
+        const sid = secretKeyIdForEnvelope(env);
+        if (sid && !kr.keyIds.has(id)) kr.keyIds.set(id, sid);
+        dirty = true;
+      }
+    }
+    if (dirty) await saveKeyringLocal(scope, kr);
+    envelopeSyncState.set(scope, "done");
+  } catch (err) {
+    console.debug("[fbqenc] keyring push failed:", err?.message || err);
+  }
 }
 
 // Wraps the current master key under a new platform passkey. `kek` must be
@@ -894,37 +1144,34 @@ export function setPassphrasePrompter(fn) {
 
 /**
  * Returns an unlocked CryptoKey for `scope`, unlocking with the stored
- * envelope when needed. Creates a new envelope on first use.
- * Throws FbqencError when cancelled or crypto is unavailable.
+ * keyring when needed. The returned key is the primary (used for new
+ * encryptions); other keyring members are unlocked opportunistically with
+ * the same passphrase so decrypt can pick per-file via header fingerprint.
+ * Creates a new key on first use. Throws FbqencError when cancelled.
  */
 export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
   const cached = getUnlockedKey(scope);
   if (cached) {
-    // Fire-and-forget: make sure the server envelope copy exists/is current
-    // even when the unlocked key is already in memory (loadMasterEnvelope
-    // triggers syncEnvelopeToServer for locally-held envelopes).
-    void loadMasterEnvelope(scope);
+    // Fire-and-forget: keep the server keyring copy in sync even when the
+    // unlocked key is already in memory.
+    void loadMasterKeyring(scope);
     return cached;
   }
 
-  let envelope = await loadMasterEnvelope(scope);
-  const envId = envelopeId(envelope);
+  const kr = await loadMasterKeyring(scope);
 
-  // Unlocked key persisted in IndexedDB — this device stays unlocked without
-  // re-asking the passphrase (or recovery code). Only trusted when it is
-  // bound to the current envelope (or no envelope exists to contradict it);
-  // a stale key from a rotated master secret is discarded so the passphrase
-  // flow can heal the state instead of failing every decrypt.
-  const persisted = await loadMasterKeyCrypto(scope);
-  if (persisted) {
-    if (!envId || !persisted.env || persisted.env === envId) {
-      cacheUnlockedKey(scope, persisted.kek);
-      return persisted.kek;
-    }
-    await deleteMasterKeyCrypto(scope);
+  // Adopt every persisted CryptoKey — this device stays unlocked for all
+  // known secrets without re-asking the passphrase.
+  const persisted = await loadPersistedKeys(scope);
+  const slot = keySlot(scope);
+  for (const [sid, kek] of persisted) {
+    if (!slot.keys.has(sid)) slot.keys.set(sid, kek);
   }
+  if (!slot.primary && kr.primary) slot.primary = kr.primary;
+  const already = getUnlockedKey(scope);
+  if (already) return already;
 
-  if (!envelope && !createIfMissing) {
+  if (kr.keys.size === 0 && !createIfMissing) {
     throw new FbqencError("Master key belum diatur untuk user ini", "auth");
   }
 
@@ -934,46 +1181,40 @@ export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
     }
     const result = await passphrasePrompter({
       scope,
-      isNew: !envelope,
+      isNew: kr.keys.size === 0,
       attempt,
     });
     if (!result || (typeof result.passphrase !== "string" && !result.recoveryWords && !result.usePasskey)) {
       throw new FbqencError("Dibatalkan pengguna", "auth");
     }
     try {
-      // Passkey path: WebAuthn PRF unwraps the master secret — no KDF wait.
-      // NOTE: no envelope check-upgrade here — the passkey secret is not
-      // provably the envelope's secret, so stamping masterCheck could
-      // corrupt the envelope. Only the passphrase path upgrades.
+      // Passkey path: WebAuthn PRF unwraps a master secret — no KDF wait.
       if (result.usePasskey) {
-        const kek = await unlockMasterKeyWithPasskey(scope, envelope);
-        return kek;
-      }
-      // Recovery-code path: mnemonic unwraps the server blob directly.
-      if (result.recoveryWords) {
+        await unlockMasterKeyWithPasskey(scope, kr);
+      } else if (result.recoveryWords) {
+        // Recovery-code path: mnemonic unwraps the server blob directly.
         const kek = await unlockWithRecoveryCode(scope, result.recoveryWords);
-        cacheUnlockedKey(scope, kek);
-        await saveMasterKeyCrypto(scope, kek, envelope);
-        return kek;
-      }
-      if (!envelope) {
+        await adoptUnlockedKek(scope, kek);
+      } else if (kr.keys.size === 0) {
         const created = await createMasterKey(result.passphrase);
-        envelope = created.envelope;
-        const saved = await saveMasterEnvelope(scope, envelope);
-        if (!saved) {
-          // Envelope only lives in memory for this session.
-        }
-        cacheUnlockedKey(scope, created.kek);
-        await saveMasterKeyCrypto(scope, created.kek, envelope);
+        const id = envelopeKeyId(created.envelope);
+        kr.keys.set(id, created.envelope);
+        const sid = secretKeyIdForEnvelope(created.envelope);
+        if (sid) kr.keyIds.set(id, sid);
+        kr.primary = id;
+        await saveKeyringLocal(scope, kr);
+        await pushKeyringToServer(scope, kr);
+        await adoptUnlockedKek(scope, created.kek);
         // Offer recovery-code setup once; never blocks the upload.
         await offerRecoverySetup(scope, created.kek);
-        return created.kek;
+      } else {
+        // Passphrase path: try every envelope — same passphrase usually
+        // opens all keyring members.
+        await unlockKeyringWithPassphrase(scope, kr, result.passphrase);
       }
-      const kek = await unlockMasterKey(result.passphrase, envelope);
-      cacheUnlockedKey(scope, kek);
-      await saveMasterKeyCrypto(scope, kek, envelope);
-      void maybeUpgradeEnvelopeCheck(scope, envelope, kek);
-      return kek;
+      const kek = getUnlockedKey(scope);
+      if (kek) return kek;
+      throw new FbqencError("Master key tidak dapat dibuka", "auth");
     } catch (err) {
       if (err instanceof FbqencError && err.code === "auth" && attempt < 2) {
         continue; // wrong passphrase — reprompt
@@ -987,19 +1228,106 @@ export async function ensureMasterKey(scope, { createIfMissing = true } = {}) {
 /**
  * Non-prompting variant of ensureMasterKey for background work (e.g. encrypted
  * thumbnails): returns an unlocked CryptoKey only when one is already
- * available on this device — memory cache or the envelope-bound IndexedDB
- * record. Returns null otherwise; never shows the passphrase prompt.
+ * available on this device — memory cache or persisted per-key records.
+ * Returns null otherwise; never shows the passphrase prompt.
  */
 export async function tryMasterKey(scope) {
   const cached = getUnlockedKey(scope);
   if (cached) return cached;
 
-  const envelope = await loadMasterEnvelope(scope);
-  const envId = envelopeId(envelope);
-  const persisted = await loadMasterKeyCrypto(scope);
-  if (persisted && (!envId || !persisted.env || persisted.env === envId)) {
-    cacheUnlockedKey(scope, persisted.kek);
-    return persisted.kek;
+  const kr = await loadMasterKeyring(scope);
+  const persisted = await loadPersistedKeys(scope);
+  const slot = keySlot(scope);
+  for (const [sid, kek] of persisted) {
+    if (!slot.keys.has(sid)) slot.keys.set(sid, kek);
+  }
+  if (!slot.primary && kr.primary) slot.primary = kr.primary;
+  return getUnlockedKey(scope);
+}
+
+// Returns an unlocked CryptoKey for a secret id without prompting — memory
+// cache first, then the persisted per-key record.
+async function unlockedKekFor(scope, secretId) {
+  const slot = unlockedKeys.get(scope);
+  if (slot?.keys.has(secretId)) return slot.keys.get(secretId);
+  const rec = await idbGet(kekRecordKey(scope, secretId));
+  if (rec?.kek instanceof CryptoKey) {
+    keySlot(scope).keys.set(secretId, rec.kek);
+    return rec.kek;
   }
   return null;
+}
+
+/**
+ * Resolves the raw per-file key for a parsed FBQENC header, choosing the
+ * master key by the header's secret fingerprint (header.keyCheck). Files
+ * written before fingerprints existed fall back to trying every unlocked or
+ * persisted key. When nothing works, prompts once for the passphrase to
+ * unlock the remaining keyring members, then retries. Throws FbqencError
+ * when the file's key is unavailable on this device.
+ */
+export async function resolveMasterFileKey(scope, header, { prompt = true } = {}) {
+  const wanted = header?.keyCheck ? keyIdFromDigest(header.keyCheck) : "";
+  const kr = await loadMasterKeyring(scope);
+
+  // Candidate secret ids, fingerprint match first.
+  const ids = new Set();
+  if (wanted) {
+    ids.add(wanted);
+    for (const sid of kr.keyIds.values()) if (sid === wanted) ids.add(sid);
+    for (const [envId, sid] of kr.keyIds) if (sid === wanted) ids.add(envId);
+  }
+  for (const sid of kr.keyIds.values()) ids.add(sid);
+  for (const envId of kr.keys.keys()) ids.add(envId);
+  for (const [sid] of allUnlockedKeys(scope)) ids.add(sid);
+  const ordered = wanted
+    ? [wanted, ...[...ids].filter((x) => x !== wanted)]
+    : [...ids];
+
+  const attempt = async () => {
+    for (const sid of ordered) {
+      const kek = await unlockedKekFor(scope, sid);
+      if (!kek) continue;
+      try {
+        return await unwrapFileKey(kek, header);
+      } catch {
+        /* wrong key — try next */
+      }
+    }
+    return null;
+  };
+
+  const fileKey = await attempt();
+  if (fileKey) return fileKey;
+
+  // Lazy passphrase prompt to unlock remaining keyring members.
+  if (!prompt || !passphrasePrompter) {
+    throw new FbqencError(
+      "File terenkripsi dengan master key yang belum di-unlock di device ini",
+      "auth",
+    );
+  }
+  const result = await passphrasePrompter({ scope, isNew: false, attempt: 0 });
+  if (!result || (typeof result.passphrase !== "string" && !result.recoveryWords && !result.usePasskey)) {
+    throw new FbqencError("Dibatalkan pengguna", "auth");
+  }
+  try {
+    if (result.usePasskey) {
+      await unlockMasterKeyWithPasskey(scope, kr);
+    } else if (result.recoveryWords) {
+      const kek = await unlockWithRecoveryCode(scope, result.recoveryWords);
+      await adoptUnlockedKek(scope, kek);
+    } else if (typeof result.passphrase === "string") {
+      await unlockKeyringWithPassphrase(scope, kr, result.passphrase);
+    }
+  } catch (err) {
+    if (err instanceof FbqencError) throw err;
+    throw new FbqencError("Master key tidak dapat dibuka", "auth");
+  }
+  const retry = await attempt();
+  if (retry) return retry;
+  throw new FbqencError(
+    "File ini terenkripsi dengan master key yang tidak dikenal di device ini",
+    "auth",
+  );
 }

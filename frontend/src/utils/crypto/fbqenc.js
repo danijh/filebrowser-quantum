@@ -19,6 +19,22 @@ export const KDF_ID_PBKDF2 = 2;
 export const PBKDF2_ITERATIONS = 600000;
 export const KEYCHECK_PLAINTEXT = "FBQENC-KEYCHECK-v1";
 
+// The 32-byte reserved header area (offset 96..127) stores the SHA-256
+// fingerprint of the master secret that wrapped this file's key. It is NOT
+// covered by wrap_aad, so old parsers ignore it and new parsers can select
+// the right key from a multi-keyring without trial decryption.
+export const HEADER_KEYCHECK_OFFSET = 96;
+export const HEADER_KEYCHECK_SIZE = 32;
+
+// Short stable id derived from a master-secret fingerprint — used as the
+// keyring map key. First 8 bytes as hex (16 chars).
+export function keyIdFromDigest(digest) {
+  if (!digest || digest.length < 8) return "";
+  let s = "";
+  for (let i = 0; i < 8; i++) s += digest[i].toString(16).padStart(2, "0");
+  return s;
+}
+
 const MAGIC_LEN = FBQENC_MAGIC_BYTES.length; // 6
 
 export class FbqencError extends Error {
@@ -122,7 +138,7 @@ export function deriveChunkNonce(baseNonce, index) {
 
 // Serialize the 128-byte header. `wrappedKey` is the 48-byte AES-GCM output
 // (32B ciphertext + 16B tag) of the file key under the master KEK.
-export function buildHeader({ plaintextSize, wrapNonce, wrappedKey, chunkSize, baseNonce }) {
+export function buildHeader({ plaintextSize, wrapNonce, wrappedKey, chunkSize, baseNonce, keyCheck }) {
   const chunkCount = chunkCountFor(plaintextSize, chunkSize);
   const header = new Uint8Array(HEADER_SIZE);
   const dv = new DataView(header.buffer);
@@ -135,7 +151,10 @@ export function buildHeader({ plaintextSize, wrapNonce, wrappedKey, chunkSize, b
   dv.setUint32(76, chunkSize, true);
   dv.setUint32(80, chunkCount, true);
   header.set(baseNonce, 84);
-  // 96..127 reserved zeros
+  // 96..127 reserved: keyCheck fingerprint when provided, else zeros.
+  if (keyCheck) {
+    header.set(keyCheck.subarray(0, HEADER_KEYCHECK_SIZE), HEADER_KEYCHECK_OFFSET);
+  }
   return header;
 }
 
@@ -159,6 +178,8 @@ export function parseHeader(headerBytes) {
   const chunkSize = dv.getUint32(76, true);
   const chunkCount = dv.getUint32(80, true);
   const baseNonce = headerBytes.slice(84, 96);
+  const checkBytes = headerBytes.slice(HEADER_KEYCHECK_OFFSET, HEADER_KEYCHECK_OFFSET + HEADER_KEYCHECK_SIZE);
+  const keyCheck = checkBytes.some((b) => b !== 0) ? checkBytes : null;
 
   if (chunkSize < MIN_CHUNK_SIZE || chunkSize > MAX_CHUNK_SIZE) {
     throw new FbqencError(`chunk_size tidak valid: ${chunkSize}`, "corrupt");
@@ -170,7 +191,7 @@ export function parseHeader(headerBytes) {
       "corrupt",
     );
   }
-  return { plaintextSize, wrapNonce, wrappedKey, chunkSize, chunkCount, baseNonce };
+  return { plaintextSize, wrapNonce, wrappedKey, chunkSize, chunkCount, baseNonce, keyCheck };
 }
 
 // ---------- low-level AES-GCM helpers ----------
@@ -291,14 +312,14 @@ function concatBytes(a, b) {
 // Creates the header + a TransformStream that encrypts a plaintext stream
 // into FBQENC chunk records. `plaintextSize` must be known upfront (File.size).
 // The caller must emit `header` first, then pipe plaintext through `stream`.
-export async function createEncryptor(masterKek, plaintextSize, chunkSize = DEFAULT_CHUNK_SIZE) {
+export async function createEncryptor(masterKek, plaintextSize, chunkSize = DEFAULT_CHUNK_SIZE, keyCheck = null) {
   assertCrypto();
   const fileKeyBytes = globalThis.crypto.getRandomValues(new Uint8Array(FILE_KEY_SIZE));
   const baseNonce = globalThis.crypto.getRandomValues(new Uint8Array(NONCE_SIZE));
   const { wrapNonce, wrappedKey } = await wrapFileKey(
     masterKek, plaintextSize, chunkSize, baseNonce, fileKeyBytes,
   );
-  const header = buildHeader({ plaintextSize, wrapNonce, wrappedKey, chunkSize, baseNonce });
+  const header = buildHeader({ plaintextSize, wrapNonce, wrappedKey, chunkSize, baseNonce, keyCheck });
   const fileKey = await importAesKey(fileKeyBytes, ["encrypt"]);
   const chunkCount = chunkCountFor(plaintextSize, chunkSize);
 
@@ -472,12 +493,27 @@ function prependChunk(first, readable) {
   });
 }
 
+// SHA-256 fingerprint of the raw key bytes — stored in the header reserved
+// area so decryptors can pick the right master key from a keyring.
+// Returns null for non-extractable keys (e.g. share KEKs).
+export async function kekFingerprint(kek) {
+  try {
+    const raw = await globalThis.crypto.subtle.exportKey("raw", kek);
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", raw);
+    return new Uint8Array(digest);
+  } catch {
+    return null;
+  }
+}
+
 // Encrypts a whole Blob/File into an FBQENC container Blob.
 // Buffers the ciphertext in memory (browser Blob); suitable for the
-// upload path which re-chunks the result anyway.
-export async function encryptBlob(blob, masterKek, chunkSize = DEFAULT_CHUNK_SIZE) {
+// upload path which re-chunks the result anyway. Stamps the master-key
+// fingerprint into the header unless `keyCheck` is explicitly null.
+export async function encryptBlob(blob, masterKek, chunkSize = DEFAULT_CHUNK_SIZE, keyCheck) {
   assertCrypto();
-  const { header, stream } = await createEncryptor(masterKek, blob.size, chunkSize);
+  const check = keyCheck === undefined ? await kekFingerprint(masterKek) : keyCheck;
+  const { header, stream } = await createEncryptor(masterKek, blob.size, chunkSize, check);
   const cipherStream = blob.stream().pipeThrough(stream);
   const container = prependChunk(header, cipherStream);
   return new Response(container).blob();
