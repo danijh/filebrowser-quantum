@@ -166,7 +166,8 @@ async function thumbFromPdf(file) {
     (async () => {
       const pdfjs = await loadPdfjs();
       const data = await file.arrayBuffer();
-      const doc = await pdfjs.getDocument({ data }).promise;
+      const loadingTask = pdfjs.getDocument({ data });
+      const doc = await loadingTask.promise;
       try {
         const page = await doc.getPage(1);
         const base = page.getViewport({ scale: 1 });
@@ -182,7 +183,7 @@ async function thumbFromPdf(file) {
         }).promise;
         return canvasToWebpBlob(canvas);
       } finally {
-        await doc.destroy();
+        await loadingTask.destroy();
       }
     })(),
     THUMB_GEN_TIMEOUT_MS,
