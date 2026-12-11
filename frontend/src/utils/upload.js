@@ -575,6 +575,9 @@ class UploadManager {
         if (isThumbableFile(upload.file)) {
           try {
             upload.encThumbBlob = await makeEncryptedThumb(upload.file, kek);
+            // Decode failed (unsupported codec etc.) — drop any stale sidecar
+            // rather than keep showing a thumbnail of older content.
+            upload.clearEncThumb = !upload.encThumbBlob;
           } catch (err) {
             console.debug("encrypted thumbnail generation failed:", err);
             upload.clearEncThumb = true;
