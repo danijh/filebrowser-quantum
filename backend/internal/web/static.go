@@ -72,7 +72,8 @@ func recaptchaSettings(pwd settings.PasswordAuthConfig) (enabled bool, host, key
 
 // spaContentSecurityPolicy restricts only scripts. srcdoc preview frames inherit
 // this header, blocking inline scripts without limiting frames, images, or API calls.
-// worker-src blob: is required for Ace editor web workers (analytics/config preview).
+// worker-src 'self' blob: is required for Ace editor web workers (analytics/config preview)
+// and pdf.js workers loaded from same-origin static assets.
 // 'wasm-unsafe-eval' permits WebAssembly compilation (Argon2id KDF via hash-wasm).
 func spaContentSecurityPolicy(nonce string) string {
 	policy := fmt.Sprintf(
@@ -82,7 +83,7 @@ func spaContentSecurityPolicy(nonce string) string {
 	for _, origin := range onlyOfficeScriptSrcOrigins() {
 		policy += " " + origin
 	}
-	policy += "; worker-src blob:"
+	policy += "; worker-src 'self' blob:"
 	return policy
 }
 
@@ -345,7 +346,7 @@ func handleWithStaticData(w http.ResponseWriter, r *http.Request, d *requestCont
 func setContentType(w http.ResponseWriter, path string) {
 	ext := strings.ToLower(filepath.Ext(path))
 	switch ext {
-	case ".js":
+	case ".js", ".mjs":
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 	case ".css":
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -475,7 +476,7 @@ func staticAssetHandler(w http.ResponseWriter, r *http.Request) {
 	var err error
 
 	// Check if gzipped version exists
-	if strings.HasSuffix(assetPath, ".js") || strings.HasSuffix(assetPath, ".woff2") {
+	if strings.HasSuffix(assetPath, ".js") || strings.HasSuffix(assetPath, ".mjs") || strings.HasSuffix(assetPath, ".woff2") {
 		gzPath := assetPath + ".gz"
 		fileContents, err = fs.ReadFile(assetFs, gzPath)
 		if err == nil {
